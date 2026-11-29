@@ -4,7 +4,7 @@
 -- (ReplicateItems) is allowed every 15 minutes, posting and buying only work from a click, durations 1-3 are 2, 8 and
 -- 24 hours, gear is priced in whole silver, and the newest listing at a price sells first, so a matching price is
 -- enough (no undercut needed).
--- Saved: AuDHDDB.ah[realm] = { prices = { [itemID] = { p = cheapest each, t = time, d = { [day] = cheapest, 30 days } }
+-- Saved: AuDHDDB.ah["server|house"] = { prices = { [itemID] = { p = cheapest each, t = time, d = { [day] = cheapest, 30 days } }
 -- }, scanAt }, AuDHDDB.ahLists = { { name, items = { names } } }
 local _, ns = ...
 local A = {}
@@ -64,8 +64,29 @@ end
 function A.set(key, on) AuDHDDB[key] = not on or nil end
 
 -- ------------------------------------------------------------------ prices
+-- Each auction house its own prices: by server (Services' key, the PvE and PvP rulesets apart) and by house, your
+-- side's or the neutral one (Booty Bay, Gadgetzan, Everlook: the zones it's in). The one open, or whose scan is still
+-- being read, is the one used; away from them, your side's.
+local NEUTRAL_ZONES = { [1434] = true, [1446] = true, [1452] = true }   -- Stranglethorn Vale, Tanaris, Winterspring
+local atHouse
+local function neutralHere()
+  local m = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+  for _ = 1, 5 do
+    if not m then return false end
+    if NEUTRAL_ZONES[m] then return true end
+    local info = C_Map.GetMapInfo and C_Map.GetMapInfo(m)
+    m = info and info.parentMapID
+  end
+  return false
+end
+local function mySide() return UnitFactionGroup and UnitFactionGroup("player") or nil end
+A.house = function() return atHouse or mySide() end   -- (the smoke test)
+local spareDB = { prices = {} }   -- (before the game says who you are)
 local function db()
-  local r = GetRealmName and GetRealmName() or "?"
+  local server = ns.services and ns.services.server and ns.services.server()
+  local house = atHouse or mySide()
+  if not (server and house) then return spareDB end
+  local r = server .. "|" .. house
   AuDHDDB.ah = AuDHDDB.ah or {}
   AuDHDDB.ah[r] = AuDHDDB.ah[r] or {}
   local d = AuDHDDB.ah[r]
@@ -114,14 +135,51 @@ function A.changed()
   end)
 end
 -- the latest cheapest price, when it was seen, and the usual price (the middle of the last days' cheapest)
-function A.price(id)
-  local rec = id and db().prices[id]
+local function priceOf(rec)
   if not rec then return nil end
   local days, from = {}, today() - USUAL_DAYS
   for k, v in pairs(rec.d or {}) do if k > from then days[#days + 1] = v end end
   table.sort(days)
   local usual = #days > 0 and days[math.floor((#days + 1) / 2)] or rec.p
   return rec.p, rec.t, usual
+end
+function A.price(id) return priceOf(id and db().prices[id]) end
+-- with their switches on (off by default), the tooltip also shows the other side's house on this server and the same
+-- houses on the other rulesets (Forever's live servers, by number), read only: selling, the marks and the history keep
+-- to the house you're at. { { ruleset = "PvP" or nil, side = "Horde" or nil, p, t, usual } }, the ruleset's first
+local RULESETS = { ["server 6797"] = "PvE", ["server 6801"] = "PvP" }
+local SIDES = { "Alliance", "Horde" }
+function A.otherRulesetsOn() return AuDHDDB.ahOtherRulesets and true or false end
+function A.otherSidesOn() return AuDHDDB.ahOtherSides and true or false end
+function A.otherPrices(id)
+  local here = ns.services and ns.services.server and ns.services.server()
+  local house = atHouse or mySide()
+  local out = {}
+  if not (id and here and house and AuDHDDB.ah and (A.otherRulesetsOn() or A.otherSidesOn())) then return out end
+  local servers, seen = { here }, { [here] = true }
+  if A.otherRulesetsOn() then
+    local more = {}
+    for key in pairs(AuDHDDB.ah) do
+      local s = type(key) == "string" and key:match("^(server %d+)|")
+      if s and not seen[s] then seen[s] = true more[#more + 1] = s end
+    end
+    table.sort(more)
+    for _, s in ipairs(more) do servers[#servers + 1] = s end
+  end
+  local houses = { house }
+  if A.otherSidesOn() then
+    for _, h in ipairs(SIDES) do if h ~= house then houses[#houses + 1] = h end end
+  end
+  for _, s in ipairs(servers) do
+    for _, h in ipairs(houses) do
+      local d = not (s == here and h == house) and AuDHDDB.ah[s .. "|" .. h]
+      local p, t, usual = priceOf(d and d.prices and d.prices[id])
+      if p then
+        out[#out + 1] = { ruleset = s ~= here and (RULESETS[s] or s) or nil, side = h ~= house and h or nil, p = p, t = t, usual = usual }
+      end
+    end
+  end
+  return out
 end
 -- the price history: the lowest, middle and highest of each day's cheapest, over the days kept, and how many days
 function A.history(id)
@@ -261,8 +319,9 @@ local function readScan()
     local n = 0
     for _ in pairs(s.low) do n = n + 1 end
     say(("auction house scanned: prices for %d items"):format(n))
-    log("AH_SCANNED", { n = n, auctions = s.n })
+    log("AH_SCANNED", { n = n, auctions = s.n, house = atHouse })
     scan = nil
+    if not open then atHouse = nil end
     A.refresh()
   end
   local function step()
@@ -409,6 +468,10 @@ local function addTip(tip, id, data)
   if not (A.on() and A.tipsOn() and id and tip and tip.AddDoubleLine) then return end
   local l, r = tipLine(id)
   if l then tip:AddDoubleLine(l, r, 1, 0.82, 0, 1, 1, 1) end
+  for _, o in ipairs(A.otherPrices(id)) do
+    local where = o.ruleset and o.side and (o.ruleset .. " " .. o.side) or o.ruleset or o.side
+    tip:AddDoubleLine("Auction, " .. where, coins(o.p) .. " each |cff999999(" .. ago(o.t) .. ")|r", 1, 0.82, 0, 1, 1, 1)
+  end
   -- gear: what disenchanting it fetches on average, under the auction line
   local ok, de, unpriced = pcall(A.deValue, id)
   if ok and (de or unpriced) then
@@ -2164,6 +2227,7 @@ end
 handlers.MAIL_SHOW = function() pcall(hookMail) end
 handlers.AUCTION_HOUSE_SHOW = function()
   open = true
+  atHouse = neutralHere() and "neutral" or mySide()
   if not A.on() then return end
   -- the banker: its shopping list first
   local ok, _, i = pcall(A.myList)
@@ -2175,6 +2239,7 @@ handlers.AUCTION_HOUSE_CLOSED = function()
   open, queue, busy = false, {}, nil
   if listPicker then listPicker:Hide() end
   if scan and not scan.reading then scan = nil end
+  if not scan then atHouse = nil end
   A.hide()
 end
 handlers.REPLICATE_ITEM_LIST_UPDATE = function()

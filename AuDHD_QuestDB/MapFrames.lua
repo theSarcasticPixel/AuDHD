@@ -4,7 +4,7 @@
 local Q = AuDHDEngine and AuDHDEngine.QuestDB
 if not (Q and Q.SetMeta) then return end
 
-Q.SetMeta({items=3073,npcs=5760,objects=1141,quests=6093,schema=2})
+Q.SetMeta({items=3147,npcs=5856,objects=1234,quests=6193,schema=2})
 
 if AuDHDEngine.RegisterMapFrames then
 	AuDHDEngine.RegisterMapFrames({ era = {

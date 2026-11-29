@@ -1,6 +1,6 @@
 -- What your characters know, for every character on the account whichever of the two addons (this one or its
 -- route-free twin) it runs: auction prices, each character's money, bags, bank and mail, your character list, item
--- names, drop counts, the herb and ore nodes you gathered and the shopping lists. The game reads only the saved files of addons switched on for the character you play, so
+-- names, drop counts, the herb and ore nodes you gathered, the shopping lists and your notes (Notes.lua). The game reads only the saved files of addons switched on for the character you play, so
 -- these live in the AuDHD_Shared folder's own file (AuDHDSharedDB), which both addons ship. Settings (the
 -- shopping list last open too) and each character's own progress stay in this addon's file.
 -- AuDHDDB keeps these fields by name: they are read and written straight through to the shared file and are never in
@@ -11,7 +11,7 @@ ns.accountData = S
 
 S.FOLDER = "AuDHD_Shared"
 -- (charSeen last: the others are merged by when each character was last seen)
-local KEYS = { "ah", "gold", "items", "itemNames", "chars", "drops", "nodes", "ahLists", "charSeen" }
+local KEYS = { "ah", "gold", "items", "itemNames", "chars", "drops", "nodes", "ahLists", "notes", "charSeen" }
 local SHARED = {}
 for _, k in ipairs(KEYS) do SHARED[k] = true end
 S.SHARED = SHARED
@@ -139,6 +139,24 @@ local MERGE = {
           end
           t.owner = t.owner or f.owner
         end
+      end
+    end
+  end,
+  -- notes (Notes.lua): the newer note on each person, and the other copy's notebook notes this one hasn't got
+  notes = function(to, from)
+    if tbl(from.people) then
+      to.people = tbl(to.people) or {}
+      for name, v in pairs(from.people) do
+        local t = tbl(to.people[name])
+        if tbl(v) and (not t or (tonumber(v.t) or 0) > (tonumber(t.t) or 0)) then to.people[name] = v end
+      end
+    end
+    if tbl(from.book) then
+      to.book = tbl(to.book) or {}
+      for _, v in ipairs(from.book) do
+        local dup = false
+        for _, q in ipairs(to.book) do if tbl(q) and tbl(v) and q.text == v.text then dup = true break end end
+        if tbl(v) and not dup then table.insert(to.book, v) end
       end
     end
   end,

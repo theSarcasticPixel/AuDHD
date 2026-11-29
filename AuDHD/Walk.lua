@@ -683,13 +683,31 @@ function W.player()
   return c, X, Y, m, x * 100, y * 100
 end
 
--- the way to the step you're on, kept (W.toStep, below); worked out again after a new flight path or a flight
+-- the way to the step you're on, kept (W.toStep, below); worked out again after a new flight path or a flight. Kept
+-- per step, the last KEEP asked for: the arrow on an ammo vendor and the window on the route's step each keep theirs
+-- (one kept way, and each asked for it again in turn, searched afresh every time). live: the last asked for
+local KEEP = 4
 local live = { key = nil, path = nil, at = 0, fresh = 0 }
+local kept = {}   -- the ways kept, the last asked for first
 -- others kept the same way, each in its own slot: the way to the first stop of a route another addon sent (RouteMap.lua)
 local slots = {}
 function W.newPaths()
   live.key, live.path = nil, nil
+  for _, l in ipairs(kept) do l.key, l.path = nil, nil end
   for _, l in pairs(slots) do l.key, l.path = nil, nil end
+end
+-- the kept way to the step with this key, new when there's none (the one asked for longest ago dropped)
+local function keptFor(key)
+  for i, l in ipairs(kept) do
+    if l.key == key then
+      if i > 1 then table.remove(kept, i); table.insert(kept, 1, l) end
+      return l
+    end
+  end
+  local l = { key = key, path = nil, at = 0, fresh = 0 }
+  table.insert(kept, 1, l)
+  if #kept > KEEP then table.remove(kept) end
+  return l
 end
 
 -- ------------------------------------------------------------------ on a flight
@@ -734,7 +752,7 @@ end
 -- nearest corner: the graph's stretches can be 100 yd long). Worked out again when the step changes, when you're more
 -- than OFF yards off it, and every FRESH seconds anyway, taking the new way when it's shorter than what's left of the
 -- old one (you walked the avenue, the old way zig-zagged beside it:)
-local OFF, AHEAD, FRESH = 35, 30, 2
+local OFF, AHEAD, FRESH = 35, 30, 10
 -- the stretch of p nearest X, Y: the index of the corner after it, and the distance to it
 local function place(p, X, Y)
   local pts, best, bi = p.pts, nil, nil
@@ -800,16 +818,17 @@ function W.slotNone(slot) return slots[slot] and slots[slot].none or false end
 -- slot: kept apart from the way to the step you're on (nil), by the travel planner (slotWay)
 function W.toStep(step, slot)
   if slot and not slots[slot] then slots[slot] = { key = nil, path = nil, at = 0, fresh = 0 } end
-  local live = slot and slots[slot] or live
-  if not (step and step.m and step.x and step.y) then live.key, live.path = nil, nil return nil end
+  local own = slot and slots[slot]
+  if not (step and step.m and step.x and step.y) then if own then own.key, own.path = nil, nil end return nil end
   -- the travel planner's way when it has one (Route.lua, the step you're on only); the graph below when it hasn't
   local planned = not slot and ns.route and ns.route.toStep(step)
   if planned then return planned end
-  local c, X, Y, m, x, y = W.origin()
-  if not c then return live.path end
   local key = ("%d:%.1f:%.1f"):format(step.m, step.x, step.y)
-  if slot then return slotWay(live, step, key, c, X, Y, m, x, y) end
-  local p = live.key == key and live.path
+  if not own then live = keptFor(key) end
+  local c, X, Y, m, x, y = W.origin()
+  if not c then return (own or live).path end
+  if own then return slotWay(own, step, key, c, X, Y, m, x, y) end
+  local p = live.path
   local now = GetTime()
   if p then
     local k, off = place(p, X, Y)
@@ -823,9 +842,9 @@ function W.toStep(step, slot)
     end
   end
   -- at most twice a second (the arrow asks 30 times a second)
-  if now - live.at < 0.5 and live.key == key then return live.path end
+  if now - live.at < 0.5 then return live.path end
   live.at, live.fresh = now, now
-  live.key, live.path = key, fresh(m, x, y, step)
+  live.path = fresh(m, x, y, step)
   return live.path
 end
 -- where the arrow should point: a spot AHEAD yards along the path from where you are on it (world X, Y), and the
@@ -835,7 +854,10 @@ function W.aim(step)
     local known, ax, ay, left, what = ns.route.aim(step)
     if known then return ax, ay, left, what end
   end
-  local p = W.toStep(step)
+  return W.aimAlong(W.toStep(step))
+end
+-- the same along a way found already (a slot's: W.toStep with a slot)
+function W.aimAlong(p)
   if not p then return nil end
   -- in the air: nothing to steer; how far it is from where you land
   local t = W.flying()

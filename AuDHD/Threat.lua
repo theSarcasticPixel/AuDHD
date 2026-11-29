@@ -4,7 +4,7 @@
 -- 62% (yellow..) your threat against whoever holds it, coloured as the game colours threat (grey < 80% < yellow <
 -- orange < red: about to pull it)
 -- The range guide (Range.lua) shows the same for your target, with your pet's share. The game's threat API only; our
--- own frames on the nameplates: nothing protected (a forbidden nameplate is left alone).
+-- own frames on the nameplates: nothing protected (a forbidden nameplate is left alone). Turned off, both go.
 local _, ns = ...
 local T = {}
 ns.threat = T
@@ -39,8 +39,9 @@ function T.short(mob)
   return hex(colour(myStatus or 0)) .. ("%d%%"):format(math.floor(myPct or 0)) .. "|r"
 end
 
--- the long line for the range guide: "threat: PET has it, you 45%" or nil
+-- the long line for the range guide: "threat: PET has it, you 45%" or nil (nil too with threat turned off)
 function T.line(mob)
+  if AuDHDDB and AuDHDDB.threatHidden then return nil end
   local me, myStatus, myPct = situation("player", mob)
   local pet, _, petPct = situation("pet", mob)
   if me == nil and pet == nil then return nil end

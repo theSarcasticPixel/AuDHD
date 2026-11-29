@@ -7,6 +7,7 @@
 	<Script file="Names.lua"/>
 	<Script file="Hooks.lua"/>
 	<Script file="GuideTexts.lua"/>
+	<Script file="Profiles.lua"/>
 	<Script file="Guides.lua"/>
 	<Script file="LegacySteps.lua"/>
 	<Script file="Levels.lua"/>
@@ -16,5 +17,6 @@
 	<Script file="Engine.lua"/>
 	<Script file="RoutePlan.lua"/>
 	<Script file="ClassTrainers.lua"/>
+	<Script file="ProfessionTrainers.lua"/>
 	<Script file="Closes.lua"/>
 </Ui>

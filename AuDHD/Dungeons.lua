@@ -3,7 +3,9 @@
 -- pick them up on a travel route ending at the entrance, hand them in after the run, or walk an attunement. The guides
 -- run in the route window, which goes back to your route when one is finished, where you left off. A heads-up when a
 -- level-up opens a dungeon's quests (off by default), and the switches for the leveling guides' dungeon steps (per
--- character, all off: the solo route). /audhd dungeons [name], or Alt-click the minimap button.
+-- character, all off: the solo route). A quest's "Add to route" puts it on your route with the quests before it in its
+-- chain, as your own added quests (Extra.lua: the run one stop at the entrance, from the level the dungeon suits best).
+-- /audhd dungeons [name], or Alt-click the minimap button.
 local _, ns = ...
 local DG = {}
 ns.dungeons = DG
@@ -158,11 +160,16 @@ local function follow(gid, to)
   if ns.guide then ns.guide.follow(gid) end
 end
 local function say(text) print("|cff66ccffAuDHD|r: " .. text) end
+-- the engine opens the guides it builds in a tab of their own, and none once its tabs are full: room first
+local function room(kind, ref)
+  if ns.guide and ns.guide.makeRoom then ns.guide.makeRoom("lookup/" .. kind .. "/" .. tostring(ref)) end
+end
 local NOTHING = { nothing = true }
 function DG.pickUp(key)
   local D, why = ready()
   if not D then say("can't pick up the dungeon's quests: " .. why) return end
   local to = routeNow()
+  room("pickup", key)
   local gid, reason = D.PickUp(key)
   log("DUNGEON_PICKUP", { key = key, ok = gid ~= nil, why = reason })
   if gid then follow(gid, to) return gid end
@@ -172,6 +179,13 @@ function DG.handIn(key)
   local D, why = ready()
   if not D then say("can't hand in: " .. why) return end
   local to = routeNow()
+  -- (a finished pick-up guide gives its tab to the hand-in: the engine does that one)
+  local _, E = engine()
+  local pickupDone = false
+  for _, t in ipairs(E and E.GetTabs and E.GetTabs() or {}) do
+    if t.guideId == "lookup/pickup/" .. tostring(key) and (t.complete or t.stepIndex == t.stepCount) then pickupDone = true end
+  end
+  if not pickupDone then room("handin", key) end
   local gid, reason = D.HandIn(key)
   log("DUNGEON_HANDIN", { key = key, ok = gid ~= nil, why = reason })
   if gid then follow(gid, to) return gid end
@@ -181,6 +195,7 @@ function DG.attune(key, id)
   local D, why = ready()
   if not D then say("can't guide the attunement: " .. why) return end
   local to = routeNow()
+  room("attune", tostring(key) .. ":" .. tostring(id))
   local gid, reason = D.Attune(key, id)
   log("DUNGEON_ATTUNE", { key = key, id = id, ok = gid ~= nil, why = reason })
   if gid then follow(gid, to) return gid end
@@ -308,12 +323,24 @@ fillPage = function()
       r:SetSize(340, 30)
       r.name = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
       r.name:SetPoint("TOPLEFT", 2, -2)
-      r.name:SetWidth(336)
+      r.name:SetWidth(246)
       r.name:SetJustifyH("LEFT")
       r.sub = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
       r.sub:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 8, -1)
-      r.sub:SetWidth(328)
+      r.sub:SetWidth(238)
       r.sub:SetJustifyH("LEFT")
+      -- on your route or off it (with the quests before it)
+      r.add = ns.newFrame("Dungeons", "Button", nil, r, "UIPanelButtonTemplate")
+      r.add:SetSize(88, 20)
+      r.add:SetPoint("RIGHT", -2, 0)
+      r.add:SetScript("OnClick", function(self)
+        local q = self:GetParent().q
+        if not (q and ns.extra and view.key) then return end
+        local msg
+        if ns.extra.isAdded(q.id) then msg = ns.extra.remove(q.id) and (q.title .. " is off your route") else msg = ns.extra.addDungeon(q.id, view.key) end
+        if msg then print("|cff66ccffAuDHD|r: " .. msg) end
+        fillPage()
+      end)
       r:SetScript("OnEnter", function(self)
         local q = self.q
         if not q then return end
@@ -338,6 +365,13 @@ fillPage = function()
     r:SetPoint("TOPLEFT", 0, y)
     r.name:SetText(("|cff%s[%s] %s|r"):format(e.group == 4 and "808080" or colourOf(e.q.level), tostring(e.q.level or "?"), e.q.title or ("Quest " .. e.q.id)))
     r.sub:SetText(("|cff%s%s|r"):format(e.colour, e.text))
+    -- (Distractible has no route: no button)
+    if ns.extra and ns.extra.addDungeon and e.group ~= 4 then
+      r.add:SetText(ns.extra.isAdded(e.q.id) and "Off route" or "Add to route")
+      r.add:Show()
+    else
+      r.add:Hide()
+    end
     r:Show()
     y = y - 32
   end

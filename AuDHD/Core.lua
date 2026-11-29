@@ -558,7 +558,8 @@ frame:SetScript("OnEvent", function(_, event, ...)
   if event == "ADDON_LOADED" then
     local name = ...
     if name ~= "AuDHD" then return end
-    AuDHDDB = AuDHDDB or {}
+    -- (no saved settings at all: a first install, everything starts off at login; an update keeps what was saved)
+    if AuDHDDB == nil then AuDHDDB = { firstInstall = true } end
     AuDHDDB.auto = AuDHDDB.auto or {}
     if ns.accountData then pcall(ns.accountData.adopt) end
     return
@@ -582,6 +583,10 @@ frame:SetScript("OnEvent", function(_, event, ...)
     if ns.extra then pcall(ns.extra.enable) end
     if ns.questMarks then pcall(ns.questMarks.enable) end
     if ns.track then pcall(ns.track.enable) end
+    if AuDHDDB.firstInstall and ns.settings then
+      pcall(ns.settings.allOff)
+      AuDHDDB.firstInstall = nil
+    end
     for e in pairs(events) do pcall(frame.RegisterEvent, frame, e) end
     -- the quest log isn't ready at login: look a moment later
     C_Timer.After(3, function() C.advance("init") end)
@@ -604,12 +609,12 @@ local function say(msg) print("|cff66ccffAuDHD|r: " .. msg) end
 local HELP = { { "(show/hide)", "ui" }, { "note <text>" }, { "done", "guide" }, { "later", "guide" },
   { "unskip", "guide" }, { "back", "guide" }, { "goto <n>", "guide" }, { "settings" }, { "minimap on|off" },
   { "auto" }, { "ammo [off|<count>]" }, { "arrow", "arrow" }, { "map on|off", "routemap" },
-  { "threat on|off", "threat" }, { "combo on|off", "combo" }, { "rares all|route|off", "rare" }, { "perf", "perf" }, { "spec [name]" },
+  { "threat on|off", "threat" }, { "combo on|off", "combo" }, { "seal on|off", "seal" }, { "hearthbar on|off", "hearthBar" }, { "druidmana on|off", "manaBar" }, { "dawn on|off", "dawnTrinket" }, { "pets [tips on|off]", "pets" }, { "rares all|route|off", "rare" }, { "perf", "perf" }, { "spec [name]" },
   { "imbue [off|on]", "imbue" }, { "shards [off|on|max <n>|low <n>|lock|unlock|reset]", "shards" },
   { "heal [on|off|setup]", "heal" },
   { "fish [on|off|right|middle|4|5|space|status|loud on|off|volume <10-100>|lure on|off|zone on|off|map on|off|go|gear on|off|food on|off|button on|off]" },
   { "bigmap [on|off|replace on|off]", "bigmap" }, { "atlas on|off (work in progress)", "atlas" },
-  { "buffs [off|on]" }, { "food [off|on]" }, { "scrolls [off|on]" }, { "shout [off|on]", "imbue" }, { "motd", "guildCopy" }, { "announce [off|on]", "questDone" },
+  { "buffs [off|on]" }, { "food [off|on]" }, { "scrolls [off|on]" }, { "shout [off|on]", "imbue" }, { "motd", "guildCopy" }, { "notes", "notes" }, { "announce [off|on]", "questDone" },
   { "askbuffs [off|on]", "buffAsk" }, { "stats [show|hide|lock|unlock|reset|move|bags|repair|volume]" },
   { "paths [detailed|straight]", "walk" }, { "bankalt [<name>|off|on|clear]" }, { "find <item>" },
   { "bags [all|close|<name>]" }, { "ah [scan|on|off|price <item>]" }, { "gather [<list>|show|hide|stop]", "gather" }, { "blocked", "walk" }, { "unblock", "walk" },
@@ -668,6 +673,17 @@ SlashCmdList.AUDHD = function(input)
     say(ns.threat.command(rest))
   elseif cmd == "combo" and ns.combo then
     say(ns.combo.command(rest))
+  elseif cmd == "seal" and ns.seal then
+    say(ns.seal.command(rest))
+  elseif cmd == "hearthbar" and ns.hearthBar then
+    say(ns.hearthBar.command(rest))
+  elseif cmd == "druidmana" and ns.manaBar then
+    say(ns.manaBar.command(rest))
+  elseif cmd == "dawn" and ns.dawnTrinket then
+    say(ns.dawnTrinket.command(rest))
+  elseif cmd == "pets" and ns.pets then
+    local msg = ns.pets.command(rest)
+    if msg then say(msg) end
   elseif cmd == "perf" and ns.perf then
     say(ns.perf.run(say))
   elseif cmd == "rares" and ns.rare then
@@ -710,6 +726,8 @@ SlashCmdList.AUDHD = function(input)
     say(ns.imbue.command(rest, "scrolls"))
   elseif cmd == "shout" and ns.imbue then
     say(ns.imbue.shoutCommand(rest))
+  elseif cmd == "notes" and ns.notes then
+    ns.notes.open()
   elseif cmd == "motd" and ns.guildCopy then
     local r = ns.guildCopy.command()
     if r then say(r) end

@@ -54,7 +54,17 @@ local function fishKeys()
 end
 
 -- what your fishing button (and key) do now; only touched when it changes
-local held
+local held, reeling
+local recast   -- the line is out but your key can't reach the bobber: the key casts a new line (setting, off by default)
+local MOUSE = { BUTTON2 = "RightButton", BUTTON3 = "MiddleButton", BUTTON4 = "Button4", BUTTON5 = "Button5" }
+local function keyName(k) return k:match(".*%-(.+)$") or k end   -- "SHIFT-F": F
+-- a mouse button among the bindings that change (the fishing button, an AuDHD: Fish key): only then does a held mouse
+-- button or a camera turn matter
+local function usesMouse()
+  if MOUSE[mouseKey()] then return true end
+  for _, k in ipairs(fishKeys()) do if MOUSE[keyName(k)] then return true end end
+  return false
+end
 -- any mouse button down, or the game turning the camera: the bindings stay as they are. The game's own camera turn (a
 -- right press with a mob under the cursor) ends on the release of the binding it began with; swapping the right button
 -- to the cast mid-turn swallowed that release and left the camera locked to the mouse, nothing clickable
@@ -78,16 +88,36 @@ local function busyMouse()
   elseif not looking then gameLook = nil end
   return looking or anyButtonDown()
 end
-local function bind()
-  if InCombatLockdown() or not owner or held() or busyMouse() then return end
+-- a change that has to wait (a mouse button held, the camera turning) is tried again 10 times a second until it's made:
+-- waiting for the next event left the key on reel with no line out
+local waitTicker
+local bind
+local function waitOver()
+  if waitTicker and waitTicker.Cancel then waitTicker:Cancel() end
+  waitTicker = nil
+end
+local function waitFor(why)
+  if waitTicker then return end
+  log("FISH_WAIT", { why = why, now = bound and bound:match("^%l+") or "nothing" })
+  waitTicker = C_Timer.NewTicker(0.1, function() bind() end)
+end
+function bind()
+  if InCombatLockdown() or not owner then return waitOver() end
+  -- (first: it also lets go of a camera turn whose release went missing)
+  local busy = usesMouse() and busyMouse()
   local want
   if ready() then
     local key = mouseKey()
-    if fishingNow then want = "reel"
+    if fishingNow and recast then
+      if key ~= "BUTTON2" or not somethingThere() then want = "cast" end
+    elseif fishingNow or reeling() then want = "reel"
     elseif key ~= "BUTTON2" or not somethingThere() then want = "cast" end
   end
   local tag = want and (want .. mouseKey()) or nil
-  if tag == bound then return end
+  if tag == bound then return waitOver() end
+  if held() then return waitFor("button held") end
+  if busy then return waitFor(IsMouselooking and IsMouselooking() and "camera" or "mouse") end
+  waitOver()
   bound = tag
   ClearOverrideBindings(owner)
   if want == "reel" then
@@ -99,22 +129,56 @@ local function bind()
   end
 end
 
--- soft targeting on only while the line is out, so "interact with target" finds the bobber and nothing else. The
--- game saves the setting, so the old value is kept in ours (AuDHDDB.fishSoftTarget) and put back when the line comes
+-- soft targeting on only while the line is out, so "interact with target" finds the bobber and nothing else, and its
+-- search widened (all round you, 30 yards) so a bobber off to one side or far out is found too. The game saves these
+-- settings, so the old values are kept in ours (AuDHDDB.fishSoftTarget, fishSoftWide) and put back when the line comes
 -- in, as combat starts, at logout and at the next login (after a crash)
+local WIDE = { SoftTargetInteractArc = 2, SoftTargetInteractRange = 30 }
 local function softTarget(on)
   if not SetCVar or not GetCVar then return end
   if on then
-    if AuDHDDB.fishSoftTarget then return end
-    local old = GetCVar("SoftTargetInteract")
-    if old == nil or tonumber(old) == 3 then return end
-    AuDHDDB.fishSoftTarget = old
-    pcall(SetCVar, "SoftTargetInteract", "3")
-  elseif AuDHDDB.fishSoftTarget and not InCombatLockdown() then
-    pcall(SetCVar, "SoftTargetInteract", AuDHDDB.fishSoftTarget)
-    AuDHDDB.fishSoftTarget = nil
+    if not AuDHDDB.fishSoftTarget then
+      local old = GetCVar("SoftTargetInteract")
+      if old ~= nil and tonumber(old) ~= 3 then
+        AuDHDDB.fishSoftTarget = old
+        pcall(SetCVar, "SoftTargetInteract", "3")
+      end
+    end
+    if not AuDHDDB.fishSoftWide then
+      local old = {}
+      for k, v in pairs(WIDE) do
+        local was = GetCVar(k)
+        if tonumber(was) and tonumber(was) < v then old[k] = was pcall(SetCVar, k, tostring(v)) end
+      end
+      AuDHDDB.fishSoftWide = next(old) and old or nil
+    end
+  elseif not InCombatLockdown() then
+    if AuDHDDB.fishSoftTarget then
+      pcall(SetCVar, "SoftTargetInteract", AuDHDDB.fishSoftTarget)
+      AuDHDDB.fishSoftTarget = nil
+    end
+    if AuDHDDB.fishSoftWide then
+      for k, v in pairs(AuDHDDB.fishSoftWide) do pcall(SetCVar, k, v) end
+      AuDHDDB.fishSoftWide = nil
+    end
   end
 end
+
+-- the bobber is what your key would interact with now: true, false, or nil when the game can't say (it has never named
+-- the bobber as that target this session, so its "nothing" can't be believed)
+local BOBBER = "35591"
+local softWorks
+local function bobberSeen()
+  local ok, guid = pcall(UnitGUID, "softinteract")
+  if not ok then return nil end
+  if type(guid) == "string" and guid:match("^GameObject%-%d+%-%d+%-%d+%-%d+%-(%d+)%-") == BOBBER then
+    softWorks = true
+    return true
+  end
+  if softWorks then return false end
+  return nil
+end
+F.bobberSeen = bobberSeen   -- (the smoke test)
 F.softTarget = softTarget
 
 -- the splash louder while a pole is in your hands: sound effects up to the splash volume (the settings' slider, 100% by
@@ -279,11 +343,103 @@ local function startLook()
   end)
 end
 
-local MOUSE = { BUTTON2 = "RightButton", BUTTON3 = "MiddleButton", BUTTON4 = "Button4", BUTTON5 = "Button5" }
 -- your fishing button is held down now: its binding stays as it is until you let go
 function held()
   return (down or lookStarted) and IsMouseButtonDown(MOUSE[mouseKey()]) or false
 end
+
+-- The line just came in (a catch, or the line pulled in early): your fishing key stays on reel until you let go of it
+-- and the catch is looted. The reel is on the key's press; put straight back to the cast, its release cast a new line,
+-- which could cut the loot off. The game says whether a key is down (IsKeyDown); without that the key waits WAIT
+-- seconds. Never longer than LONGEST.
+local WAIT, LOOT_WAIT, LONGEST = 1, 0.3, 3
+local reelEnd, reelLast, looting, caught, lineAt, lineSecs, waitBy, reelTicker
+-- one of your fishing keys down now (the AuDHD: Fish keys, the space bar as the fishing button); nil: the game can't tell
+local function keyHeld()
+  local list = fishKeys()
+  if not MOUSE[mouseKey()] then list[#list + 1] = mouseKey() end
+  for _, k in ipairs(list) do
+    local b, isDown = MOUSE[keyName(k)], nil
+    if b then isDown = IsMouseButtonDown(b)
+    else
+      if type(IsKeyDown) ~= "function" then return nil end
+      local ok, d = pcall(IsKeyDown, keyName(k))
+      if not ok then return nil end
+      isDown = d
+    end
+    if isDown then return true end
+  end
+  return false
+end
+function reeling()
+  if not reelEnd then return false end
+  local now = GetTime()
+  if now >= reelLast then return false end
+  return looting or now < reelEnd or keyHeld() == true
+end
+-- the wait over: what the line did, for the log
+local function reelDone()
+  log("FISH_IN", { secs = lineSecs, looted = caught and "yes" or "no", wait = waitBy })
+  reelEnd, looting, caught = nil, nil, nil
+end
+local function reelTick()
+  if not reelEnd or reeling() then return end
+  if reelTicker and reelTicker.Cancel then reelTicker:Cancel() end
+  reelTicker = nil
+  reelDone()
+  bind()
+end
+local function lineIn()
+  local now = GetTime()
+  local canTell = keyHeld() ~= nil
+  reelEnd, reelLast = now + (canTell and LOOT_WAIT or WAIT), now + LONGEST
+  waitBy = canTell and "key" or "timer"
+  lineSecs = lineAt and math.floor(now - lineAt + 0.5) or nil
+  if not reelTicker then reelTicker = C_Timer.NewTicker(0.05, reelTick) end
+end
+F.reeling = function() return reeling() end   -- (the smoke test)
+
+-- your fishing key's presses while the line is out or just in, or while it's on reel with no line out, for the log
+-- (passed on to the game as always)
+local function onReel() return bound ~= nil and bound:find("^reel") ~= nil end
+local SEEN = { [true] = "yes", [false] = "no" }
+local function logPress(key)
+  if fishingNow or reelEnd or onReel() then
+    log("FISH_PRESS", { key = key, line = fishingNow and "out" or reelEnd and "in" or "none", bobber = SEEN[bobberSeen()] or "?",
+      does = bound and bound:match("^%l+") or "nothing" })
+  end
+end
+
+-- With the setting on: the line out a second, and your key unable to reach the bobber for half a second (the game names
+-- no bobber as its target: too far, or something else in the way), the key casts a new line instead of doing nothing.
+-- Back to the reel the moment the bobber can be reached again.
+local RECAST_AFTER, RECAST_MISS = 1, 0.5
+local missSince, lineTicker, lineGUID
+local function recastOn() return AuDHDDB.fishRecast and true or false end
+local function lineWatch()
+  if not fishingNow then return end
+  local now = GetTime()
+  if bobberSeen() == false then missSince = missSince or now else missSince = nil end
+  local far = recastOn() and missSince ~= nil and now - missSince >= RECAST_MISS and now - (lineAt or now) >= RECAST_AFTER
+  if far ~= recast then
+    recast = far
+    if far then log("FISH_FAR", { secs = math.floor(now - (lineAt or now) + 0.5) }) end
+    bind()
+  end
+end
+local function lineWatchOff()
+  if lineTicker and lineTicker.Cancel then lineTicker:Cancel() end
+  lineTicker, missSince, recast = nil, nil, false
+end
+local keys = ns.newFrame("Fishing", "Frame", nil, UIParent)
+keys:EnableKeyboard(true)
+if keys.SetPropagateKeyboardInput then keys:SetPropagateKeyboardInput(true) end
+keys:SetScript("OnKeyDown", function(_, key)
+  if not (fishingNow or reelEnd or onReel()) then return end
+  local list = fishKeys()
+  list[#list + 1] = mouseKey()
+  for _, k in ipairs(list) do if keyName(k) == key then return logPress(key) end end
+end)
 
 local function mouse(e, button)
   if buttonName(button) ~= mouseKey() then return end
@@ -293,6 +449,7 @@ local function mouse(e, button)
     return releaseLook()
   end
   if not bound then return end
+  logPress(mouseKey())
   local x, y = GetCursorPosition()
   local t = GetTime()
   down = { t = t, x = x, y = y }
@@ -332,7 +489,7 @@ end
 
 watcher = ns.newFrame("Fishing", "Frame")
 for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "SPELLS_CHANGED",
-                     "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP", "LOOT_READY", "UPDATE_BINDINGS", "PLAYER_LOGOUT",
+                     "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP", "LOOT_READY", "LOOT_CLOSED", "UPDATE_BINDINGS", "PLAYER_LOGOUT",
                      "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "SKILL_LINES_CHANGED" }) do
   watcher:RegisterEvent(e)
 end
@@ -347,21 +504,34 @@ watcher:SetScript("OnEvent", function(_, e, a, b, c)
   if e == "PLAYER_LOGOUT" then loud(false) return softTarget(false) end
   if not owner then return end
   if e == "UNIT_SPELLCAST_CHANNEL_START" then
-    if isFishingCast(a, c) then fishingNow = true softTarget(true) bind() log("FISH_CAST", {}) end
+    if isFishingCast(a, c) then
+      if reelEnd then reelDone() end
+      lineWatchOff()
+      fishingNow, lineAt, caught, looting, lineGUID = true, GetTime(), nil, nil, b softTarget(true) bind()
+      log("FISH_CAST", { arc = GetCVar and GetCVar("SoftTargetInteractArc"), range = GetCVar and GetCVar("SoftTargetInteractRange") })
+      if recastOn() then lineTicker = C_Timer.NewTicker(0.1, lineWatch) end
+    end
     return
   end
   if e == "UNIT_SPELLCAST_CHANNEL_STOP" then
-    if fishingNow and isFishingCast(a, c) then fishingNow = nil softTarget(false) bind() end
+    -- (a new line cast over the old one: the old one's stop may come after the new one's start)
+    local old = type(b) == "string" and b ~= "" and type(lineGUID) == "string" and lineGUID ~= "" and b ~= lineGUID
+    if fishingNow and isFishingCast(a, c) and not old then lineWatchOff() fishingNow = nil softTarget(false) lineIn() bind() end
     return
   end
   if e == "LOOT_READY" then
     -- the catch: looted for you (the reel was one click; no loot window to click through)
     if isOn() and IsFishingLoot and IsFishingLoot() then
+      looting, caught = true, true   -- (the loot may come before the line is in)
       for i = GetNumLootItems(), 1, -1 do LootSlot(i) end
     end
     return
   end
-  if e == "PLAYER_REGEN_DISABLED" then fishingNow, bound, down = nil, nil, nil releaseLook() softTarget(false) return end   -- (the secure handler cleared them)
+  if e == "LOOT_CLOSED" then looting = nil return end
+  if e == "PLAYER_REGEN_DISABLED" then   -- (the secure handler cleared them)
+    fishingNow, bound, down, reelEnd, looting = nil, nil, nil, nil, nil
+    waitOver() lineWatchOff() releaseLook() softTarget(false) return
+  end
   watch()
 end)
 
@@ -488,6 +658,7 @@ local function status()
     "skill: " .. tostring(skill() or "can't read it"),
     "lure: " .. (AuDHDDB.fishLureOff and "off" or (GetWeaponEnchantInfo and GetWeaponEnchantInfo()) and "one on the pole"
       or (function() local id = lureToUse() return id and ("item " .. id .. " next click") or "none in the bags" end)()),
+    "recast when the bobber is out of reach: " .. (recastOn() and "on" or "off"),
     "food: " .. (AuDHDDB.fishFoodOff and "off" or tostring(ns.fishGear and ns.fishGear.food() or "none to have now")),
     "gear: " .. (AuDHDDB.fishGearOff and "off" or "on") .. (ns.fishGear and ns.fishGear.busy() and ", swapping" or ""),
     "set up: " .. (owner and castButton and "yes" or "no") .. ", cast: " .. tostring(castButton and castButton:GetAttribute("macrotext")),
@@ -497,7 +668,7 @@ local function status()
 end
 
 -- /audhd fish [on|off|right|middle|4|5|status|go|loud on|off|volume <10-100>|lure on|off|zone on|off|map on|off|gear on|off|
--- food on|off|button on|off]
+-- food on|off|button on|off|recast on|off]
 function F.command(arg)
   arg = (arg or ""):lower()
   if arg == "status" then return status() end
@@ -522,6 +693,11 @@ function F.command(arg)
       if ns.fishGear then ns.fishGear.check() ns.fishGear.show() end
       return ("fishing %s: %s"):format(word, AuDHDDB[key] and "off" or "on")
     end
+  end
+  local rc = arg:match("^recast%s*(%a*)$")
+  if rc then
+    if rc == "on" or rc == "off" then AuDHDDB.fishRecast = rc == "on" or nil end
+    return "a new cast when the bobber is out of reach: " .. (recastOn() and "on" or "off")
   end
   local l = arg:match("^loud%s*(%a*)$")
   if l then
@@ -548,4 +724,5 @@ function F.mapOn() return not AuDHDDB.fishMapOff end
 function F.foodOn() return not AuDHDDB.fishFoodOff end
 function F.gearOn() return not AuDHDDB.fishGearOff end
 function F.goButtonOn() return not AuDHDDB.fishBtnOff end
+function F.recastOn() return recastOn() end
 function F.button() return mouseKey() end

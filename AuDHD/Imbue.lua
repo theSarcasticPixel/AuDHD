@@ -276,6 +276,7 @@ local function spellName(id)
   if C_Spell and C_Spell.GetSpellName then return C_Spell.GetSpellName(id) end
   return GetSpellInfo and (GetSpellInfo(id)) or nil
 end
+local isSecret = issecretvalue or function() return false end
 local function buffName(i)
   if C_UnitAuras and C_UnitAuras.GetBuffDataByIndex then
     local a = C_UnitAuras.GetBuffDataByIndex("player", i)
@@ -287,15 +288,80 @@ local function buffName(i)
   end
   return nil, false
 end
+-- the buffs on you by name (in a fight the game hides them: none then)
 local function buffsOn()
   local on = {}
   for i = 1, 40 do
-    local name, more = buffName(i)
-    if not more then break end
-    if name then on[name] = true end
+    local ok, name, more = pcall(buffName, i)
+    if not ok or not more then break end
+    if name and not isSecret(name) then on[name] = true end
   end
   return on
 end
+-- every spell of the self buffs in Forever's client (its spell list, build 1.60.1.70532), by name: in a fight the game
+-- hides buff names from addons, but may still say whether a spell's aura is on you (the client has no Blessing of
+-- Salvation or Sanctuary by those names: their names alone count)
+local AURA_IDS = {
+  ["Aspect of the Hawk"] = { 13165, 14318, 14319, 14320, 14321, 14322, 25296, 25406 },
+  ["Aspect of the Monkey"] = { 13163 },
+  ["Aspect of the Wild"] = { 20043, 20190 },
+  ["Aspect of the Beast"] = { 13161, 1299445, 1299446, 1299447 },
+  ["Aspect of the Cheetah"] = { 5118 },
+  ["Aspect of the Pack"] = { 13159 },
+  ["Mark of the Wild"] = { 1126, 5232, 5234, 5286, 5287, 6756, 8907, 8908, 9884, 9885, 16878, 24752, 364163, 1291335,
+    1310503 },
+  ["Gift of the Wild"] = { 21849, 21850 },
+  ["Thorns"] = { 467, 782, 1075, 8914, 9756, 9910, 15438, 16877, 21335, 21337, 22128, 22351, 22696, 25640, 25777,
+    438294, 438326, 1213813, 1213816, 1213834, 1236308, 1291338, 1312955 },
+  ["Power Word: Fortitude"] = { 1243, 1244, 1245, 2791, 10937, 10938, 10939, 10940, 13864, 23947, 23948 },
+  ["Prayer of Fortitude"] = { 21562, 21564, 450086 },
+  ["Inner Fire"] = { 588, 602, 624, 1006, 1254, 7128, 10951, 10952 },
+  ["Blessing of Might"] = { 19740, 19834, 19835, 19836, 19837, 19838, 25291 },
+  ["Blessing of Wisdom"] = { 19742, 19850, 19852, 19853, 19854, 25290 },
+  ["Blessing of Kings"] = { 20217, 1213408 },
+  ["Blessing of Light"] = { 19977, 19978, 19979, 26650 },
+  ["Devotion Aura"] = { 465, 643, 1032, 1876, 8258, 10290, 10291, 10292, 10293, 17232, 1233344 },
+  ["Retribution Aura"] = { 7294, 8990, 10298, 10299, 10300, 10301, 13008, 420998, 449669, 463620, 463621, 1232703 },
+  ["Concentration Aura"] = { 19746 },
+  ["Sanctity Aura"] = { 20218 },
+  ["Shadow Resistance Aura"] = { 19876, 19895, 19896 },
+  ["Frost Resistance Aura"] = { 19888, 19897, 19898 },
+  ["Fire Resistance Aura"] = { 19891, 19899, 19900 },
+  ["Arcane Intellect"] = { 1459, 1460, 1461, 10156, 10157, 13326, 16876, 364161 },
+  ["Arcane Brilliance"] = { 23028 },
+  ["Frost Armor"] = { 168, 1200, 7300, 7301, 12544, 12556, 15784, 18100 },
+  ["Ice Armor"] = { 506, 7302, 7320, 10219, 10220 },
+  ["Mage Armor"] = { 6117, 22782, 22783 },
+  ["Demon Skin"] = { 687, 696, 20798 },
+  ["Demon Armor"] = { 706, 1086, 11733, 11734, 11735, 12956, 13787 },
+  ["Lightning Shield"] = { 324, 325, 905, 945, 8134, 8788, 10431, 10432, 12550, 13585, 15507, 19514, 20545, 23551,
+    23552, 25020, 26363, 26364, 26365, 26366, 26367, 26369, 26370, 26545, 27635, 28820, 28821, 432143, 432144,
+    432145, 432146, 432147, 432148, 432149, 466739, 470743, 470744, 470745, 470746, 470748, 470749, 470753, 1213479,
+    1270462 },
+}
+-- one of these spells on you: true or false, or nil when the game won't say (names hidden in a fight, a read refused)
+local function auraOn(names)
+  local blocked = false
+  local get = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
+  if get then
+    local ok, found = pcall(function()
+      for n in pairs(names) do
+        for _, id in ipairs(AURA_IDS[n] or {}) do if get(id) then return true end end
+      end
+    end)
+    if not ok then blocked = true elseif found then return true end
+  end
+  for i = 1, 40 do
+    local ok, name, more = pcall(buffName, i)
+    if not ok then blocked = true break end
+    if not more then break end
+    if isSecret(name) then blocked = true elseif name and names[name] then return true end
+  end
+  if blocked then return nil end
+  return false
+end
+-- how long after a click on a buff's button its cast counts as from that button (an instant cast follows at once)
+local CLICK_SECS = 1
 local BYNAME = {}   -- spell name -> its group
 for gi, g in ipairs(GROUPS) do
   local kind = "buff_" .. g.class .. "_" .. g.key
@@ -307,12 +373,16 @@ for gi, g in ipairs(GROUPS) do
     for _, sp in ipairs(g.spells) do if knownId(sp[2]) then out[#out + 1] = sp[1] end end
     return out
   end
+  local names = {}
+  for _, sp in ipairs(g.spells) do names[sp[1]] = true end
   function k.on()
     local _, class = UnitClass("player")
     if class ~= g.class or #knownNames() == 0 then return nil end
-    local on = buffsOn()
-    for _, sp in ipairs(g.spells) do if on[sp[1]] then return true end end
-    return false
+    local on = auraOn(names)
+    if on ~= nil then k.castOn = nil return on end
+    -- the game won't say: on once you cast it from its button, else as it was
+    if k.castOn then return true end
+    return k.was == true
   end
   function k.source()
     local last = db().last and db().last[kind]
@@ -470,13 +540,23 @@ local IMBUE_FOR = {
   Spellbreak = "staff", Chillknife = "dagger", Iceknife = "dagger", Manablade = "dagger", Spark = "sword",
 }
 local scrollInfos = {}   -- item id -> { buff, imbue = "staff" / "dagger" / "sword" / true } or false; kept once known
+local loadTries, LOAD_TRIES = {}, 30
+local function notLoaded(id)
+  loadTries[id] = (loadTries[id] or 0) + 1
+  if loadTries[id] >= LOAD_TRIES then scrollInfos[id] = false return false end
+  if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+  return false
+end
 local familiarSpells = {}   -- a Familiar scroll's spell name -> true (read: the familiar's out for an hour)
 local function scrollInfo(id)
   if scrollInfos[id] ~= nil then return scrollInfos[id] end
   local get = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
   local _, _, _, _, _, classID, subID = get(id)
   if classID == nil then return false end   -- not loaded: asked again
-  local name = itemName(id) or ""
+  local name = itemName(id)
+  -- its name or its Use: line not loaded yet (just after logging in): asked for and looked at again on the next check
+  -- (up to LOAD_TRIES), not taken as "not a scroll" for the rest of the session
+  if name == "item " .. id then return notLoaded(id) end
   local familiar = name:find("Familiar", 1, true) ~= nil
   -- (consumable subclasses: 2 elixir, 3 flask, 4 scroll)
   local kindOk = subID == 2 or subID == 3 or subID == 4 or name:find("^Scroll of") or name:find("^Elixir of") or name:find("^Flask of")
@@ -491,6 +571,7 @@ local function scrollInfo(id)
   for _, t in ipairs(lines) do
     if type(t) == "string" and not (issecretvalue and issecretvalue(t)) and t:find("^Use:") then use = t:lower() break end
   end
+  if not use then return notLoaded(id) end
   local info = false
   local imbue = name:match("^Scroll of Imbue (.+)$")
   if imbue then
@@ -715,6 +796,8 @@ local function makeButton(kind)
   b.close = close
   -- the oil's button: what goes on the weapon next is the oil
   if kind == "oil" then b:SetScript("PreClick", function(self) if not self.dragType then db().tItem = GetTime() end end) end
+  -- a buff's button: its cast is yours, on you (the game doesn't say on whom a cast landed)
+  if k.buff then b:HookScript("PostClick", function(self) if not self.dragType then k.clickedAt = GetTime() end end) end
   b:Hide()
   return b
 end
@@ -756,6 +839,7 @@ local function listRow(kind, b, i)
     GameTooltip:Show()
   end)
   r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  if K[kind].buff then r:HookScript("PostClick", function() K[kind].clickedAt = GetTime() end) end
   rows[i] = r
   return r
 end
@@ -892,7 +976,8 @@ local function tick(kind)
   end
   k.was = on
 end
-function I.check() for _, kind in ipairs(KINDS) do tick(kind) end end
+-- (each on its own: one the game won't answer mustn't stop the others)
+function I.check() for _, kind in ipairs(KINDS) do pcall(tick, kind) end end
 
 -- the smoke test: what a button says (nil when it's not up)
 function I.text(kind)
@@ -1069,16 +1154,23 @@ frame:SetScript("OnEvent", function(_, event, unit, _, spellID)
   elseif event == "UNIT_SPELLCAST_SUCCEEDED" and unit == "player" then
     -- cast: off the screen now, not at the next tick
     C_Timer.After(0.3, function() pcall(I.check) end)
+    -- the spell cast, unless the game hides it
+    if isSecret(spellID) then spellID = nil end
+    local name = spellID and spellName(spellID) or nil
+    if isSecret(name) then name = nil end
+    local k = name and BYNAME[name]
+    -- a buff cast from its button: on you, though a fight hides it (the cast unread: the button just clicked)
+    local now = GetTime()
+    for _, v in pairs(K) do
+      if v.buff and v.clickedAt and now - v.clickedAt <= CLICK_SECS and (k == v or not name) then v.castOn, v.clickedAt = true, nil end
+    end
     -- a Familiar read: out for the next hour, if it doesn't show as a buff
-    local cast = spellName(spellID)
-    if cast and familiarSpells[cast] and time then db().familiarAt = time() end
-    if IMBUES[spellID] then
+    if name and familiarSpells[name] and time then db().familiarAt = time() end
+    if spellID and IMBUES[spellID] then
       db().spell, db().tImbue = IMBUES[spellID], GetTime()
       if K.weapon.on() then db().cur = "imbue" end
     end
     -- the last of a group you cast, by name (any rank)
-    local name = spellName(spellID)
-    local k = name and BYNAME[name]
     if k and not (k.group.travel and k.group.travel[name]) then
       local d = db()
       d.last = d.last or {}

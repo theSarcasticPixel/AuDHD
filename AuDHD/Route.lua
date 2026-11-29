@@ -297,6 +297,74 @@ local function walkHook(w, cost)
   if rideOnly(w.from.c, w.from.wx, w.from.wy) ~= rideOnly(w.to.c, w.to.wx, w.to.wy) then return 1e7 end
 end
 
+-- ------------------------------------------------------------------ a way far round
+-- A walk planned from where you were when the step changed can go far round to the target's far side (round through
+-- Redridge to the back of the Cinderscale hollow, not up to its way in); only a zone change or leaving its line plans
+-- again, and those keep it unless another way saves 20 s. A reload planned it fresh and went straight. So: a route all
+-- on foot, with more than LONG_MIN yards left along it and more than LONG_TIMES the straight line, is planned fresh
+-- from where you are (Nav.Reapply), while you move: at most every LONG_EVERY seconds and only once you're LONG_MOVED
+-- yards on from the last time (a way that is the way, round a cliff, stays as it is)
+local LONG_MIN, LONG_TIMES, LONG_EVERY, LONG_MOVED, LONG_CHECK = 500, 3, 20, 150, 2
+local long = { checked = 0, at = -1e9 }
+local function yardsLeft(p, X, Y)
+  local k = ns.walk.place(p, X, Y)
+  if not k then return nil end
+  local pts = p.pts
+  local left = math.sqrt((pts[k] - X) ^ 2 + (pts[k + 1] - Y) ^ 2)
+  for i = k, #pts - 3, 2 do
+    if not (pts[i] and pts[i + 2]) then return nil end   -- a ride: not all on foot
+    left = left + math.sqrt((pts[i + 2] - pts[i]) ^ 2 + (pts[i + 3] - pts[i + 1]) ^ 2)
+  end
+  return left
+end
+function R.longWay(N)
+  local now = GetTime()
+  if now - long.checked < LONG_CHECK then return false end
+  long.checked = now
+  local s = sample(N)
+  if not (s.c and s.state == "travel" and N.GetRoute and N.Reapply and N.GetRouteGeometry) then return false end
+  local legs, ci = N.GetRoute()
+  if not (legs and ci) then return false end
+  for k = ci, #legs do if legs[k].kind ~= "walk" then return false end end
+  local tc, tx, ty = N.GetTargetWorld()
+  if tc ~= s.c then return false end
+  local g = N.GetRouteGeometry()
+  local p = g and flatten(g, s.c)
+  local left = p and yardsLeft(p, s.X, s.Y)
+  local straight = math.sqrt((tx - s.X) ^ 2 + (ty - s.Y) ^ 2)
+  if not (left and left > LONG_MIN and left > LONG_TIMES * straight) then return false end
+  -- (moving: you've come LONG_MOVED yards since the last time, or there was none)
+  if now - long.at < LONG_EVERY then return false end
+  if long.X and long.c == s.c and (s.X - long.X) ^ 2 + (s.Y - long.Y) ^ 2 < LONG_MOVED * LONG_MOVED then return false end
+  long.at, long.c, long.X, long.Y = now, s.c, s.X, s.Y
+  if ns.log then ns.log.add("ROUTE_LONG", { left = math.floor(left), straight = math.floor(straight) }) end
+  N.Reapply()
+  return true
+end
+
+-- each new route, for the log: its legs, the yards left on foot by its line and the straight line to the target
+local loggedAt, loggedLegs = 0, nil
+function R.logRoute()
+  local N = nav()
+  if not (N and ns.log and N.GetRoute) then return end
+  local legs = N.GetRoute()
+  local now = GetTime()
+  if legs == loggedLegs or now - loggedAt < 5 then return end
+  loggedAt, loggedLegs = now, legs
+  local kinds, secs = {}, 0
+  for _, l in ipairs(legs or {}) do
+    kinds[#kinds + 1] = l.kind .. (l.crossing and "+" or "")
+    secs = secs + (tonumber(l.seconds) or 0)
+  end
+  local c, X, Y = ns.walk.player()
+  local tc, tx, ty = N.GetTargetWorld()
+  local g = N.GetRouteGeometry and N.GetRouteGeometry()
+  local p = c and g and flatten(g, c)
+  local left = p and yardsLeft(p, X, Y)
+  ns.log.add("ROUTE", { legs = table.concat(kinds, ","), secs = math.floor(secs), left = left and math.floor(left),
+    straight = c and tc == c and math.floor(math.sqrt((tx - X) ^ 2 + (ty - Y) ^ 2)) or nil })
+end
+
 local hooked = false
 function R.start()
   local A = AuDHDEngine
@@ -321,10 +389,11 @@ function R.start()
     R.syncTaxis()
     return all, added
   end
+  if A.On then A.On("ROUTE_CHANGED", function() pcall(R.logRoute) end) end
   local function tick()
     sync()
     local on = nav()
-    if on then sample(on) end
+    if on then sample(on) R.longWay(on) end
   end
   C_Timer.NewTicker(TICK, function() ns.routemap.safe(tick, "route") end)
   ns.routemap.safe(tick, "route")

@@ -57,7 +57,7 @@ local TABS = {
     { slider = "range" },
     { "Lock the range guide", function() return sub("range").locked end,
       function(on) if ns.range then ns.range.command(on and "lock" or "unlock") end end },
-    { "Minimap button", function() return not sub("minimap").hide end,
+    { keepOn = true, "Minimap button", function() return not sub("minimap").hide end,
       function(on) AuDHDDB.minimap = AuDHDDB.minimap or { angle = 200 }; AuDHDDB.minimap.hide = not on or nil
         if ns.minimap then ns.minimap.apply() end end, "Off: /audhd minimap brings it back" },
     { "Threat on nameplates", function() return not AuDHDDB.threatHidden end,
@@ -65,6 +65,15 @@ local TABS = {
     { "Combo points on the target's nameplate", function() return not AuDHDDB.comboOff end,
       function(on) if ns.combo then ns.combo.command(on and "on" or "off") end end,
       "Rogues, and druids in Cat Form: a pip under your target's nameplate for each combo point, all glowing when full. Needs enemy nameplates on (V)" },
+    { "Your seal on the target's nameplate", function() return AuDHDDB.sealOn and true or false end,
+      function(on) if ns.seal then ns.seal.command(on and "on" or "off") end end,
+      "Paladins: under the nameplate of the enemy you have targeted, the seal that's on you, with its icon. With none on you, \"No seal\" pulsing dark to light red. Needs enemy nameplates on (V)" },
+    { need = "hearthBar", "Where your hearth takes you, on the cast bar", function() return AuDHDDB.hearthBarOn and true or false end,
+      function(on) if ns.hearthBar then ns.hearthBar.command(on and "on" or "off") end end,
+      "While you cast your Hearthstone (or Astral Recall): the town it takes you to, how far that is and the time it saves you, written on the cast bar and pulsing green" },
+    { need = "manaBar", "Druids: mana bar in Cat and Bear Form", function() return AuDHDDB.druidManaOn and true or false end,
+      function(on) if ns.manaBar then ns.manaBar.command(on and "on" or "off") end end,
+      "In Cat or Bear Form your player frame shows energy or rage: a blue mana bar under it, with your mana, until you shift back" },
     { need = "ui", "Listen button (with Chronicle)", function() return not AuDHDDB.chronicleOff end,
       function(on) AuDHDDB.chronicleOff = not on or nil if ns.ui then ns.ui.refresh() end end,
       "When the Chronicle addon is installed: a button on the route window that has Chronicle read the current step's quest out. AuDHD has no voices of its own" },
@@ -153,7 +162,7 @@ local TABS = {
     { need = "routemap", "Where the step's mobs are: a dot per spawn", function() return ns.routemap and ns.routemap.spawnMode() == "each" end,
       function(on) if ns.routemap then ns.routemap.setSpawnMode(on and "each" or "camps") end end,
       "A dot for every single spawn of the step's mobs and objects (busy places get crowded)" },
-    { need = "routemap", "Where the step's mobs are: none", function() return ns.routemap and ns.routemap.spawnMode() == "off" end,
+    { need = "routemap", offPick = true, "Where the step's mobs are: none", function() return ns.routemap and ns.routemap.spawnMode() == "off" end,
       function(on) if ns.routemap then ns.routemap.setSpawnMode(on and "off" or "camps") end end },
     { need = "routemap", "All herb nodes", function() return ns.gather and ns.gather.allOn("herb") end,
       function(on) if ns.gather then ns.gather.setAll("herb", on) end end,
@@ -161,6 +170,18 @@ local TABS = {
     { need = "routemap", "All ore nodes", function() return ns.gather and ns.gather.allOn("mine") end,
       function(on) if ns.gather then ns.gather.setAll("mine", on) end end,
       "Every ore node we know on the world map and minimap, not only those a tracked gathering list needs, and every node you've mined (remembered for all your characters). Grey: your Mining is too low for it" },
+    { need = "way", "Your map pin: its own arrow and the walking way", function() return AuDHDDB.mapPinWay and true or false end,
+      function(on) AuDHDDB.mapPinWay = on or nil if ns.way and on then pcall(ns.way.onGamePin) end if ns.routemap then ns.routemap.refresh() end end,
+      "A pin you put on the world map gets the waypoint arrow (the one /way uses), apart from the route's. That arrow, the world map and the minimap follow the walking way to it, as the route's do. The X on the arrow takes the pin away" },
+    { need = "routemap", "Ammo vendors on the maps", function() return AuDHDDB.ammoVendorPins and true or false end,
+      function(on) AuDHDDB.ammoVendorPins = on or nil if ns.routemap then pcall(ns.routemap.refresh) end end,
+      "Every vendor we know that sells arrows or bullets, your faction's and those both sides can use, on a zone's or city's map and near you on the minimap. Hover one for what it sells, click it for the walking way there and its own arrow. From the vendor lists we have, not checked in game" },
+    { need = "routemap", "Reagent vendors on the maps", function() return AuDHDDB.reagentVendorPins and true or false end,
+      function(on) AuDHDDB.reagentVendorPins = on or nil if ns.routemap then pcall(ns.routemap.refresh) end end,
+      "Every vendor we know that sells class reagents (Arcane Powder, Ankhs, candles, seeds and the rest), your faction's and those both sides can use, on a zone's or city's map and near you on the minimap. Hover one for the reagents it sells, by class, click it for the walking way there and its own arrow. From the vendor lists we have, not checked in game" },
+    { need = "routemap", "Death skips: spirit healers on the world map", function() return AuDHDDB.deathSkipLines and true or false end,
+      function(on) AuDHDDB.deathSkipLines = on or nil if ns.routemap then pcall(ns.routemap.refresh) end end,
+      "Where you come back to life if you die (for your faction): a spirit healer at each graveyard. Hover the map and the one a death there sends you to lights up, with the place and its graveyard named at the top left. By zone only: where Forever sends a subzone somewhere else, it's wrong. Not checked against Forever's own graveyards yet" },
   } },
   { "Automation", {
     { note = "Hold Shift to pause it (at a quest giver, a vendor)." },
@@ -184,6 +205,9 @@ local TABS = {
     { "Food buff button", function() return not (AuDHDDB.buffOff and AuDHDDB.buffOff.food) end,
       function(on) if ns.imbue then ns.imbue.command(on and "on" or "off", "food") end end,
       "A button when you're not Well Fed and have food in your bags that does it" },
+    { need = "dawnTrinket", "Argent Dawn trinket in the Plaguelands", function() return AuDHDDB.dawnTrinketOn and true or false end,
+      function(on) if ns.dawnTrinket then ns.dawnTrinket.command(on and "on" or "off") end end,
+      "In Western or Eastern Plaguelands without an Argent Dawn trinket on (the Commission, a Seal or Rune of the Dawn): a message on screen and in chat, naming the one in your bags if you have it. Once each time you come into the zone" },
     { "Scroll and elixir buff button", function() return not (AuDHDDB.buffOff and AuDHDDB.buffOff.scroll) end,
       function(on) if ns.imbue then ns.imbue.command(on and "on" or "off", "scrolls") end end,
       "A button when a buff scroll or elixir in your bags (Stamina, Agility...) has a buff that isn't on you, the others missing under it. Not while the class buff it won't stack with is on. Potions never" },
@@ -208,6 +232,9 @@ local TABS = {
     { need = "classQuest", "Class quest reminder", function() return not AuDHDDB.classQuestOff end,
       function(on) AuDHDDB.classQuestOff = not on or nil if ns.classQuest then ns.classQuest.check() end end,
       "Reaching the level of a class quest the leveling routes leave out: swap to its guide, put it off, or say no to it. Your route waits where you left it" },
+    { need = "extra", "Ask to add quests my guide doesn't have", function() return ns.extra.askOn() end,
+      function(on) ns.extra.setAsk(on) end,
+      "When you pick up a quest your guide doesn't have: a box asking whether to fit it into your route where it adds the least time. Only while you follow a route: never with no guide picked, or with the route window and the arrow both hidden" },
     { "Drop chances on mob tooltips", function() return not AuDHDDB.dropsOff end,
       function(on) AuDHDDB.dropsOff = not on or nil end },
     { "Quest names on quest item tooltips", function() return not AuDHDDB.questItemTipOff end,
@@ -252,6 +279,12 @@ local TABS = {
     { "Auction prices on item tooltips", function() return not ns.auction or ns.auction.tipsOn() end,
       function(on) if ns.auction then ns.auction.set("ahTipsOff", on) end end,
       "The cheapest price each from your last scan or search, and when it was seen. In your profession window, what a recipe's materials cost and its profit, on the item's tooltip and after each recipe's name; the same on patterns" },
+    { "Also the other ruleset's prices (PvE/PvP)", function() return ns.auction and ns.auction.otherRulesetsOn() end,
+      function(on) AuDHDDB.ahOtherRulesets = on or nil end,
+      "Under the auction price, the same auction house's price on the other ruleset, from your characters' scans there. Only to read: selling and the bag marks use this ruleset's prices" },
+    { "Also the other faction's prices", function() return ns.auction and ns.auction.otherSidesOn() end,
+      function(on) AuDHDDB.ahOtherSides = on or nil end,
+      "Under the auction price, the other faction's auction house price, from your characters' scans there (with the switch above, on both rulesets). Only to read: selling and the bag marks use your own house's prices" },
     { "Item values on trainer recipes", function() return not ns.trainerValue or ns.trainerValue.on() end,
       function(on) AuDHDDB.trainerValueOff = not on or nil end,
       "At a profession trainer, a recipe's tooltip shows what the item it makes fetches at a vendor, at auction and disenchanted, what its reagents cost (at auction, or from a vendor when cheaper), and the return" },
@@ -271,7 +304,7 @@ local TABS = {
       function() ns.rare.command("all") end, "A pop-up and the /tar button near any rare's spawn point" },
     { need = "guide", "Alerts only for the route's rares", function() return AuDHDDB.rares == "route" end,
       function(on) ns.rare.command(on and "route" or "all") end },
-    { "No rare alerts", function() return AuDHDDB.rares == "off" end, function(on) ns.rare.command(on and "off" or "all") end },
+    { offPick = true, "No rare alerts", function() return AuDHDDB.rares == "off" end, function(on) ns.rare.command(on and "off" or "all") end },
     { "Mouse wheel targets rares", function() return AuDHDDB.rareWheel end,
       function(on) AuDHDDB.rareWheel = on or nil if ns.rare then ns.rare.applyWheel() end end,
       "While the rare button shows, scrolling the mouse wheel clicks it (cycles /tar through nearby rares)" },
@@ -307,6 +340,9 @@ local TABS = {
     { "Space bar", function() return ns.fishing and ns.fishing.button() == "SPACE" end,
       function() if ns.fishing then ns.fishing.command("space") end end,
       "While a fishing pole is in your hands the space bar fishes instead of jumping. In combat, or with no pole, it jumps as always" },
+    { "Cast again when the bobber is out of reach", function() return ns.fishing and ns.fishing.recastOn() end,
+      function(on) if ns.fishing then ns.fishing.command("recast " .. (on and "on" or "off")) end end,
+      "Your button reels in by having the game interact with the bobber, and the game can only find a bobber close enough to you. A long cast can land too far out: then pressing your button does nothing.\n\nOn: once your line has been out a second and the game can't find the bobber for half a second, your button casts a new line instead, which often lands closer. It goes back to reeling in the moment the bobber can be found again.\n\n|cffff9933The catch:|r if the game loses sight of the bobber just as a fish bites, that press casts again and the fish gets away. Off by default. Without it, a bobber out of reach can still be right-clicked with the mouse." },
     { "Put on a lure first", function() return ns.fishing and ns.fishing.lureOn() end,
       function(on) if ns.fishing then ns.fishing.command("lure " .. (on and "on" or "off")) end end,
       "No lure on the pole and one in your bags: the click puts the best one your skill can use on, the next click casts" },
@@ -332,6 +368,12 @@ local TABS = {
       function(on) if ns.fishing then ns.fishing.command("loud " .. (on and "on" or "off")) end end,
       "Sound effects at the volume below, music and ambience down to a third, sound on with the game in the background. All put back when the pole comes off" },
   }, extra = "splash" },
+  { "Hunter", {
+    { need = "pets", "What a beast teaches, on its tooltip", function() return AuDHDDB.petTeachTips and true or false end,
+      function(on) if ns.pets then ns.pets.command(on and "tips on" or "tips off") end end,
+      "A tameable beast's tooltip lists the pet skills it teaches when you tame it, like Bite 2. Hunters only" },
+    { need = "pets", note = "Every pet skill, its ranks and the beasts that teach them: /audhd pets. Click a beast to see where it spawns" },
+  } },
   { "Warlock", {
     { "Soul shard counter", function() return ns.shards and ns.shards.isOn() end,
       function(on) if ns.shards then ns.shards.command(on and "on" or "off") end end,
@@ -1256,6 +1298,29 @@ function S.toggle()
 end
 
 -- the game's Options > AddOns: a page with a button that opens this window (where the Settings API is there)
+-- a first install: every switch off but the ones marked keepOn (the minimap button, the way in), each by its own
+-- switch, as if unticked by hand; in a set of choices with an "off" one (offPick), that one. A choice of how (which
+-- button, which mode) stays as it is: what it belongs to is off. Only when the addon had no saved settings at all
+-- (Core.lua): an update leaves them be
+function S.allOff()
+  local n = 0
+  for _, tab in ipairs(TABS) do
+    for _, row in ipairs(tab[2] or {}) do
+      if not row.keepOn and type(row[1]) == "string" and type(row[2]) == "function" and type(row[3]) == "function" then
+        local ok, v = pcall(row[2])
+        if row.offPick then
+          if ok and not v then pcall(row[3], true) n = n + 1 end
+        elseif ok and v then
+          pcall(row[3], false) n = n + 1
+        end
+      end
+    end
+  end
+  return n
+end
+
+S.tabs = function() return TABS end   -- (the smoke test)
+
 function S.register()
   if not (Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory) then return end
   local panel = ns.newFrame("Settings", "Frame")

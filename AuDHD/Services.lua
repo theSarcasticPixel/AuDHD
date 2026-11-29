@@ -172,11 +172,58 @@ function M.bankAlt()
 end
 
 -- ------------------------------------------------------------------ your characters
--- Every character that logs in with AuDHD, by realm, with its side. Mail goes only to these, unless the name is marked
+-- Your server, the key your characters, their gold and items and the auction prices are saved under: the realm's name,
+-- or where the game gives none (Forever's live servers give every ruleset "") the server's number from your character's
+-- GUID ("Player-6801-..."), so the PvE and PvP rulesets' characters are kept apart. nil until the game says who you are
+function M.server()
+  local r = GetRealmName and GetRealmName()
+  if r and r ~= "" then return r end
+  local g = UnitGUID and UnitGUID("player")
+  local id = type(g) == "string" and g:match("^Player%-(%d+)%-")
+  return id and ("server " .. id) or nil
+end
+-- a character of yours on this server: its side ("A" / "H"), true when not known, nil when not one of yours
+function M.sideOf(name)
+  local key = M.server()
+  local list = key and AuDHDDB.chars and AuDHDDB.chars[key]
+  if not (list and name) then return nil end
+  if list[name] ~= nil then return list[name] end
+  for n, s in pairs(list) do if sameChar(n, name) then return s end end
+end
+M.mySide = mySide
+-- what was saved under "" (every live ruleset, before the server's number was used) moves to this server as each
+-- character logs in: its own entries, merged with anything already saved since. (The auction prices saved under ""
+-- can't be told apart, by ruleset or side: left where they are, unused)
+local MOVED = { "chars", "charSeen", "gold", "items" }
+local function moveFromBlank(key, me)
+  if key == "" or not (GetRealmName and GetRealmName() == "") then return end
+  local first = UnitName and UnitName("player")
+  for _, t in ipairs(MOVED) do
+    local all = AuDHDDB[t]
+    local old = all and all[""]
+    if old then
+      all[key] = all[key] or {}
+      local new = all[key]
+      for name, v in pairs(old) do
+        if sameChar(name, me) or name == first then
+          if new[name] == nil then new[name] = v
+          elseif type(new[name]) == "table" and type(v) == "table" then
+            for k, x in pairs(v) do if new[name][k] == nil then new[name][k] = x end end
+          end
+          old[name] = nil
+        end
+      end
+      if next(old) == nil then all[""] = nil end
+    end
+  end
+end
+
+-- Every character that logs in with AuDHD, by server, with its side. Mail goes only to these, unless the name is marked
 -- as on another account. AuDHDDB is the account's own file, so this is the characters of this account.
 function M.remember()
-  local me, realm = myFullName(), GetRealmName and GetRealmName()
+  local me, realm = myFullName(), M.server()
   if not (me and realm) then return end
+  moveFromBlank(realm, me)
   AuDHDDB.chars = AuDHDDB.chars or {}
   AuDHDDB.chars[realm] = AuDHDDB.chars[realm] or {}
   local list = AuDHDDB.chars[realm]
@@ -193,7 +240,7 @@ end
 -- can't tell an addon a character was deleted, and a deleted name can be taken by someone else, so the player removes
 -- old ones here
 function M.charList()
-  local realm = GetRealmName and GetRealmName()
+  local realm = M.server()
   local list = realm and AuDHDDB.chars and AuDHDDB.chars[realm] or {}
   local seen = realm and AuDHDDB.charSeen and AuDHDDB.charSeen[realm] or {}
   local out = {}
@@ -204,7 +251,7 @@ function M.charList()
   return out
 end
 function M.forget(name)
-  local realm = GetRealmName and GetRealmName()
+  local realm = M.server()
   if not (realm and name and AuDHDDB.chars and AuDHDDB.chars[realm]) then return end
   AuDHDDB.chars[realm][name] = nil
   if AuDHDDB.charSeen and AuDHDDB.charSeen[realm] then AuDHDDB.charSeen[realm][name] = nil end
@@ -213,7 +260,7 @@ function M.forget(name)
 end
 -- your other characters on this realm and side, sorted
 function M.myChars()
-  local realm = GetRealmName and GetRealmName()
+  local realm = M.server()
   local side, out = mySide(), {}
   for name, s in pairs(realm and AuDHDDB.chars and AuDHDDB.chars[realm] or {}) do
     if (s == true or not side or s == side) and not isMe(name) then out[#out + 1] = name end
@@ -756,18 +803,10 @@ end
 -- ammo: fewer than this (or than you can carry: Ammo.lua's target, a full quiver) by a vendor of your kind; not while
 -- your money is all kept back for your class skills (Ammo.lua buys nothing then)
 local AMMO_LOW = 800
-local sideOf   -- vendor name -> its side ("A" / "H") or false, from the vendor list: AmmoData has no sides
 local function ammoVendors(kind)
-  if not sideOf then
-    sideOf = {}
-    for _, v in ipairs(ns.vendors or {}) do if sideOf[v.n] == nil then sideOf[v.n] = v.f or false end end
-  end
   local out = {}
   for _, v in ipairs(ns.ammoVendors or {}) do
-    if (kind == "arrow" and v.a) or (kind == "bullet" and v.b) then
-      if v.f == nil then v.f = sideOf[v.n] or nil end
-      out[#out + 1] = v
-    end
+    if (kind == "arrow" and v.a) or (kind == "bullet" and v.b) then out[#out + 1] = v end
   end
   return out
 end

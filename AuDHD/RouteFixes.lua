@@ -5,6 +5,7 @@ local _, ns = ...
 -- delivery, Malaka'jin's quests, Whelgar's and the statuette chains, Hillsbrad's Hoard, the Kodo Roundup steps)
 local A = "forever/alliance/06-ashenvale"
 local EL = "forever/alliance/human/01-elwynn-forest"
+local RG = "forever/alliance/40-50/01b-riverglades"
 local B, HF, Z = "forever/horde/02-the-barrens", "forever/horde/06-hillsbrad-foothills", "forever/horde/skyborne/01-zephras-isle"
 
 local SCENE = "Wait for the scene to finish"
@@ -25,6 +26,8 @@ ns.routeFixes = {
   drop = {},
   -- a note on a goal that's already there
   notes = {
+    -- The Monster Surfaces (95267): the Big Ball o' Bait it gives brings the Threshadon up
+    { guide = RG, t = "collect", q = 95267, step = true, note = "Use the {item:268647} in the shallows south-west of the port and the {npc:260244} comes up there: kill it for its head. {npc:257001}, an elite, walks the shore close by: give him room." },
     { guide = HF, t = "turnin", q = 502, note = "Be ready to fight: Stanley turns on you about 9 seconds after this." },
     -- Raene's Cleansing (1046) takes Dartol's Rod of Transformation, and gives it back as a reward
     { guide = "forever/alliance/06-wetlands", t = "turnin", q = 1046, note = "Safe to hand in: you get the {item:5462} back as a reward and keep it" },
@@ -47,6 +50,8 @@ ns.routeFixes = {
   },
   -- new goals, placed straight after the goal named by `after` (t, q) in that guide, or just before the one named by `before`
   add = {
+    -- The Monster Surfaces (95267): the bait first, where the Threshadon comes up
+    { guide = RG, before = { "collect", 95267 }, goals = { { t = "use", quest = 95267, oi = 1, title = "The Monster Surfaces", item = 268647, itemName = "Big Ball o' Bait", map = 2548, x = 74.3, y = 72.4, note = "the {item:268647}, in the water here" } } },
     -- ---------------------------------------------------------------- timers
     { guide = A, after = { "turnin", 1020 }, goals = { wait(24) } },
     { guide = A, after = { "turnin", 1033 }, goals = { wait(17) } },
@@ -66,12 +71,12 @@ ns.routeFixes = {
     { guide = "forever/alliance/40-50/03-feralas", after = { "turnin", 4135 }, goals = { wait(19) } },
     { guide = "forever/alliance/40-50/04-tanaris", after = { "turnin", 1452 }, goals = { wait(35) } },
     { guide = "forever/alliance/40-50/06-searing-gorge", after = { "turnin", 3452 }, goals = { wait(28) } },
-    { guide = "forever/alliance/50-60/03-winterspring", after = { "turnin", 3908 }, goals = { wait(36) } },
-    { guide = "forever/alliance/50-60/04-western-plaguelands", after = { "turnin", 5158 }, goals = { wait(48) } },
-    { guide = "forever/alliance/50-60/04-western-plaguelands", after = { "turnin", 3941 }, goals = { wait(25) } },
+    { guide = "forever/alliance/50-60/02-felwood", after = { "turnin", 3908 }, goals = { wait(36) } },
+    { guide = "forever/alliance/50-60/03-winterspring", after = { "turnin", 5158 }, goals = { wait(48) } },
+    { guide = "forever/alliance/50-60/03-winterspring", after = { "turnin", 3941 }, goals = { wait(25) } },
     -- the last of the three pylons (the Alliance takes them in this guide's Un'Goro part)
-    { guide = "forever/alliance/50-60/04-western-plaguelands", after = { "turnin", 4288 }, goals = { wait(12) } },
-    { guide = "forever/alliance/50-60/06-silithus", after = { "turnin", 4441 }, goals = { wait(16) } },
+    { guide = "forever/alliance/50-60/03-winterspring", after = { "turnin", 4288 }, goals = { wait(12) } },
+    { guide = "forever/alliance/50-60/03-winterspring", after = { "turnin", 4441 }, goals = { wait(16) } },
     { guide = "forever/horde/tauren/01-mulgore", after = { "turnin", 748 }, goals = { wait(8) } },
     { guide = "forever/horde/tauren/01-mulgore", after = { "turnin", 756 }, goals = { wait(8) } },
     { guide = "forever/horde/tauren/01-mulgore", after = { "turnin", 758 }, goals = { wait(8) } },

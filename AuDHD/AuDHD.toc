@@ -2,7 +2,7 @@
 ## Title: AuDHD
 ## Notes: Remembers the small stuff: buff and ammo reminders, easy group buffs and healing, and what to do next. /audhd settings
 ## Author: theSarcasticPixel
-## Version: 1.5.0
+## Version: 1.6.0
 ## Dependencies: AuDHDEngine
 ## OptionalDeps: AuDHD_Shared
 ## SavedVariables: AuDHDDB, AuDHDLog
@@ -25,6 +25,11 @@ Share.lua
 GuildCopy.lua
 Auto.lua
 Core.lua
+HearthBar.lua
+ManaBar.lua
+DawnTrinket.lua
+PetSkillData.lua
+PetSkills.lua
 Party.lua
 QuestDone.lua
 Chronicle.lua
@@ -46,12 +51,16 @@ Way.lua
 Range.lua
 Threat.lua
 Combo.lua
+Seal.lua
 Rare.lua
+GraveyardData.lua
+ZoneGrid.lua
 RouteMap.lua
 SideRoute.lua
 Ammo.lua
 Train.lua
 Services.lua
+Notes.lua
 MailForward.lua
 ClassQuest.lua
 Stats.lua

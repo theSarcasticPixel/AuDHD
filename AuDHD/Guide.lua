@@ -115,6 +115,14 @@ local function needText(g)
 end
 G.needText = needText   -- (the smoke test)
 
+-- an NPC met at several places walks about (the engine tours them: Engine.SpotsWalk): said under the goal
+local WALKS = "Walks about: the arrow takes you from spot to spot along the walk."
+local function walkNote(raw)
+  local E = engine()
+  return raw and E and E.SpotsWalk and E.SpotsWalk(raw) and WALKS or nil
+end
+G.walkNote = walkNote   -- (the smoke test)
+
 -- one step of the engine as the rest of the addon reads it: its open goals in one text, the goal the arrow leads to first
 local function stepOf(i, wp)
   local E = engine()
@@ -133,7 +141,10 @@ local function stepOf(i, wp)
       local text = lineOf(g, i, wp)
       lines[#lines + 1] = text
       -- (a hearth's line under it: "Hearthstone ready in 37 min; the trip takes 6 min: set off now")
-      rows[#rows + 1] = { text = text, q = g.quest, g = g.index, k = KIND[g.t] or g.t, note = g.note and clean(g.note),
+      local note = g.note and clean(g.note)
+      local walks = walkNote(raws[g.index])
+      if walks then note = note and (note .. " " .. walks) or walks end
+      rows[#rows + 1] = { text = text, q = g.quest, g = g.index, k = KIND[g.t] or g.t, note = note,
         warn = g.noticeText or g.unavailableText or (g.hearthText and clean(g.hearthText)) or needText(g) }
       itemsToUse(raws[g.index], ui)
     end
@@ -272,6 +283,53 @@ local function shortest(order, before, glue, sx, sy, ex, ey)
   return order, best
 end
 local function inLogNow(q) return q and C_QuestLog and C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(q) ~= nil end
+-- the quests an item collected with no quest of its own is for, so it's looted after their pick-up (it drops only on
+-- them: Farmers' Mementos for What We Lost): the quests of a step the guide shows only once you have the item, and the
+-- quests the Codex says its drop needs. Per guide, by item
+local forQuests = setmetatable({}, { __mode = "k" })
+local function itemFor(guide, item)
+  local byItem = forQuests[guide]
+  if not byItem then
+    byItem = {}
+    for _, step in ipairs(guide.steps) do
+      for _, w in ipairs(type(step.when) == "table" and step.when or {}) do
+        if type(w) == "table" and w.k == "has" and w.item then
+          local set = byItem[w.item] or {}
+          for _, goal in ipairs(step.goals or {}) do if goal.quest then set[goal.quest] = true end end
+          byItem[w.item] = set
+        end
+      end
+    end
+    forQuests[guide] = byItem
+  end
+  local set = byItem[item]
+  local X = AuDHDEngine and AuDHDEngine.Codex
+  if X and X.IsLoaded and X.IsLoaded() and X.Item then
+    local ok, rec = pcall(X.Item, item)
+    for _, src in ipairs(ok and rec and rec.sources or {}) do
+      for _, q in ipairs(src.requiresQuests or {}) do set = set or {} set[q] = true end
+    end
+  end
+  return set
+end
+G.itemFor = itemFor   -- (the smoke test)
+-- the items a step names ({item:N} in its title, note or a goal's text or note): one collected earlier with no quest
+-- of its own is what the step uses (the Mana Sieve, with it the mana from the rifts). Per step
+local named = setmetatable({}, { __mode = "k" })
+local function itemsNamed(step)
+  local set = named[step]
+  if set then return set end
+  set = {}
+  local function scan(text)
+    if type(text) == "string" then for id in text:gmatch("{item:(%d+)}") do set[tonumber(id)] = true end end
+  end
+  scan(step.title)
+  scan(step.note)
+  for _, goal in ipairs(step.goals or {}) do scan(goal.text) scan(goal.note) end
+  named[step] = set
+  return set
+end
+G.itemsNamed = itemsNamed   -- (the smoke test)
 function planOf(E, i)
   local W = ns.walk
   local guide = E and E.GetGuide()
@@ -326,7 +384,7 @@ function planOf(E, i)
     if u.aim and k > 1 then table.remove(units, k) table.insert(units, 1, u) break end
   end
   local before, glue = {}, {}
-  local quests, accepts, loot = {}, {}, {}
+  local quests, accepts, loot, untied = {}, {}, {}, {}
   for k, u in ipairs(units) do
     quests[k] = {}
     for _, e in ipairs(u.goals) do
@@ -334,19 +392,33 @@ function planOf(E, i)
       if q then quests[k][q] = true end
       if e.g.t == "accept" and q then accepts[q] = e.raw end
       if e.g.t == "collect" and e.raw.item then loot[e.raw.item] = u end
+      if e.g.t == "collect" and not q and e.raw.item then untied[#untied + 1] = { k, e.raw.item } end
     end
   end
+  local Q = AuDHDEngine and AuDHDEngine.QuestDB
+  if not (Q and Q.IsLoaded and Q.IsLoaded() and Q.HandsOver) then Q = nil end
   for b = 1, #units do
     for a = 1, b - 1 do
       for q in pairs(quests[b]) do if quests[a][q] then before[#before + 1] = { units[a], units[b] } break end end
     end
+    -- after an item its step names, collected earlier with no quest of its own (in another step: the Mana Sieve before
+    -- the rifts' mana)
+    local step = guide.steps[units[b].j]
+    if step and #untied > 0 then
+      local names = itemsNamed(step)
+      for _, t in ipairs(untied) do
+        if t[1] < b and names[t[2]] and units[t[1]].j ~= units[b].j then before[#before + 1] = { units[t[1]], units[b] } end
+      end
+    end
     for _, e in ipairs(units[b].goals) do
-      -- after the hand-in it needs
-      if e.g.t == "accept" and type(e.raw.pre) == "table" then
-        for _, p in ipairs(e.raw.pre) do
-          for a = 1, b - 1 do
-            for _, f in ipairs(units[a].goals) do
-              if f.g.t == "turnin" and f.g.quest == p then before[#before + 1] = { units[a], units[b] } end
+      -- after the hand-ins it needs (one of `pre`, every one of `preAll`)
+      if e.g.t == "accept" then
+        for _, key in ipairs({ "pre", "preAll" }) do
+          for _, p in ipairs(type(e.raw[key]) == "table" and e.raw[key] or {}) do
+            for a = 1, b - 1 do
+              for _, f in ipairs(units[a].goals) do
+                if f.g.t == "turnin" and f.g.quest == p then before[#before + 1] = { units[a], units[b] } end
+              end
             end
           end
         end
@@ -355,6 +427,29 @@ function planOf(E, i)
       local acc = e.g.quest and accepts[e.g.quest]
       local from = acc and acc.item and loot[acc.item]
       if from and from ~= units[b] then before[#before + 1] = { from, units[b] } end
+      -- after an item its quest uses or hands in, collected earlier with no quest of its own (Samuel's Remains before
+      -- Marla's Grave)
+      if Q and e.g.quest then
+        for _, t in ipairs(untied) do
+          if t[1] < b and Q.HandsOver(e.g.quest, t[2]) then before[#before + 1] = { units[t[1]], units[b] } end
+        end
+      end
+      -- an item collected with no quest of its own, after the pick-up of the quest it drops for, and before a step the
+      -- guide shows only once you have it
+      if e.g.t == "collect" and not e.g.quest and e.raw.item then
+        local need = itemFor(guide, e.raw.item)
+        for a = 1, b - 1 do
+          for _, f in ipairs(need and units[a].goals or {}) do
+            if f.g.t == "accept" and need[f.g.quest] then before[#before + 1] = { units[a], units[b] } break end
+          end
+        end
+        for c = b + 1, #units do
+          local step = guide.steps[units[c].j]
+          for _, w in ipairs(step and type(step.when) == "table" and step.when or {}) do
+            if type(w) == "table" and w.k == "has" and w.item == e.raw.item then before[#before + 1] = { units[b], units[c] } break end
+          end
+        end
+      end
       -- an escort's end at its own place: straight after its pick-up
       if e.raw.escort and e.g.t == "complete" then
         for a = 1, b - 1 do
@@ -555,7 +650,7 @@ function provider.markDone(reason)
     say("a timed quest stays until it's handed in: abandon it in your quest log to drop it")
   elseif via == "extra" then
     local msg
-    if reason == "skipped" then msg = ns.extra.skip(step.q) else msg = ns.extra.done(step.q, step.k) end
+    if reason == "skipped" then msg = ns.extra.skip(step.q, step.k) else msg = ns.extra.done(step.q, step.k) end
     if msg then say(msg) end
     if ns.core then ns.core.onStepChanged() end
   else
@@ -568,15 +663,40 @@ function provider.later()
   if via == "timed" then
     say("a timed quest stays until it's handed in: abandon it in your quest log to drop it")
   elseif via == "extra" then
-    say(ns.extra.later(step.q))
+    say(ns.extra.later(step.q, step.k))
     if ns.core then ns.core.onStepChanged() end
   else
     local E = engine()
     if E then E.Skip() end
   end
 end
-function provider.back() local E = engine() if E then E.Prev() end end
-function provider.jump(n) local E = engine() if E then E.Goto(n) end end
+-- a step gone back to (Back, or clicked in the list) is to do again: its skip undone, and every quest of its skipped
+-- (Engine.SkipQuest: in every guide) brought back
+local function unskipShown(E)
+  local i = E.GetStepIndex and E.GetStepIndex()
+  local guide = E.GetGuide and E.GetGuide()
+  local step = i and guide and guide.steps and guide.steps[i]
+  if not step then return end
+  for _, goal in ipairs(step.goals or {}) do
+    if goal.quest and E.IsQuestSkipped and E.IsQuestSkipped(goal.quest) then E.SkipQuest(goal.quest, false) end
+  end
+  if E.Unskip then E.Unskip(i) end
+end
+G.unskipShown = unskipShown   -- (the smoke test)
+function provider.back()
+  local E = engine()
+  if E then
+    E.Prev()
+    unskipShown(E)
+  end
+end
+function provider.jump(n)
+  local E = engine()
+  if E then
+    E.Goto(n)
+    unskipShown(E)
+  end
+end
 -- the step on screen isn't the live one (Back, a jump ahead, or one kept from before a reload): the window offers the
 -- way back to it
 function provider.offLive()
@@ -876,7 +996,10 @@ local function list()
     else
       for _, h in ipairs(groups[c]) do out[#out + 1] = { guide = h, depth = 0, under = { c } } end
     end
+    -- the dungeon guides are made in the Dungeons window: a row that opens it, under the leveling guides
+    if c == "Leveling" and ns.dungeons then out[#out + 1] = { dungeons = true, depth = 0, under = {} } end
   end
+  if not groups.Leveling and ns.dungeons then out[#out + 1] = { dungeons = true, depth = 0, under = {} } end
   return out
 end
 function P.choices()
@@ -959,6 +1082,12 @@ function fill()
           open[key] = (not open[key]) or nil
           fill()
         end)
+      elseif e.dungeons then
+        b.icon:SetTexture("Interface\\Buttons\\UI-SpellbookIcon-NextPage-Up")
+        b.icon:Show()
+        b.label:SetFontObject("GameFontNormal")
+        b.label:SetText("Dungeons |cffaaaaaa(opens the Dungeons window)|r")
+        b:SetScript("OnClick", function() win:Hide() ns.dungeons.show() end)
       else
         local g = e.guide
         local lv = g.minLevel and (" |cffaaaaaa(" .. g.minLevel .. (g.maxLevel and ("-" .. g.maxLevel) or "") .. ")|r") or ""
@@ -1177,18 +1306,22 @@ end
 
 -- ------------------------------------------------------------------ following a guide
 -- The engine keeps up to MAX_TABS guides open (unseen here: the window shows the one followed) and opens no more once
--- full. Then the oldest one not followed closes for the new one
+-- full. Then the oldest one not followed closes for the new one (also before the engine opens a guide it builds itself)
+function G.makeRoom(id)
+  local E = engine()
+  if not E then return end
+  local tabs, active = E.GetTabs()
+  for _, t in ipairs(tabs or {}) do if t.guideId == id then return end end
+  if #(tabs or {}) >= (E.MAX_TABS or 6) then
+    for i = 1, #tabs do
+      if i ~= active then E.CloseTab(i) break end
+    end
+  end
+end
 function G.follow(id)
   local E = engine()
   if E then
-    local tabs, active = E.GetTabs()
-    local open = false
-    for _, t in ipairs(tabs or {}) do if t.guideId == id then open = true end end
-    if not open and #(tabs or {}) >= (E.MAX_TABS or 6) then
-      for i = 1, #tabs do
-        if i ~= active then E.CloseTab(i) break end
-      end
-    end
+    G.makeRoom(id)
     E.OpenTab(id, true)
   end
   changed()

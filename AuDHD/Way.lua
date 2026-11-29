@@ -1,9 +1,11 @@
--- /way: your own waypoint, with its own arrow (separate from the route's).; /way clear removes it
+-- /way: your own waypoint, with its own arrow (separate from the route's).; /way clear removes it. With the switch
+-- on (mapPinWay), a pin you put on the map is the waypoint too, and the arrow and maps follow the walking way to it
 -- The game's own map pin too, where this client has one (C_Map.SetUserWaypoint). /way stays TomTom's when TomTom is
 -- loaded; /audhdway always works. Our own frame only: nothing protected.
 local _, ns = ...
 local W = {}
 ns.way = W
+local isSecret = issecretvalue or function() return false end
 
 local SIZE, ARRIVED = 64, 10   -- arrow size; yards that count as there
 local frame, tex, distText, labelText
@@ -57,13 +59,27 @@ local function gamePin(w)
 end
 
 function W.get() return db().w end
+-- the switch (setting mapPinWay, off by default): a pin you put on the map takes this arrow, and the arrow and both
+-- maps follow the walking way to the waypoint
+function W.pathOn() return AuDHDDB and AuDHDDB.mapPinWay and true or false end
+-- the waypoint, when the arrow and maps follow the walking way to it
+function W.walking()
+  local w = W.get()
+  return w and (W.pathOn() or w.walk) and w or nil
+end
+local function redraw()
+  if ns.routemap and ns.routemap.refresh then pcall(ns.routemap.refresh) end
+end
 
-function W.set(m, x, y, note)
-  db().w = { m = m, x = x, y = y, note = note }
+-- fromPin: the game's map pin, put there by you (the game has it already). walk: the arrow and maps follow the walking
+-- way to it with the switch off too (a vendor clicked on the map)
+function W.set(m, x, y, note, fromPin, walk)
+  db().w = { m = m, x = x, y = y, note = note, pin = fromPin or nil, walk = walk or nil }
   arrivedAt = nil
-  gamePin(db().w)
+  if not fromPin then gamePin(db().w) end
   if frame then frame:Show() end
-  if ns.log then ns.log.add("WAYPOINT_SET", { wm = m, wx = x, wy = y, note = note }) end
+  if ns.log then ns.log.add("WAYPOINT_SET", { wm = m, wx = x, wy = y, note = note, pin = fromPin or nil }) end
+  redraw()
   return db().w
 end
 
@@ -72,6 +88,25 @@ function W.clear()
   arrivedAt = nil
   gamePin(nil)
   if frame then frame:Hide() end
+  redraw()
+end
+
+-- the game's map pin changed: one you put there becomes the waypoint; taken away, the waypoint it made goes too.
+-- Our own pin (W.set) comes back here as the same place, and is left alone
+function W.onGamePin()
+  if not (W.pathOn() and C_Map.GetUserWaypoint) then return end
+  local ok, pt = pcall(C_Map.GetUserWaypoint)
+  local w = W.get()
+  if not (ok and pt and pt.uiMapID and pt.position) then
+    if w and w.pin then W.clear() end
+    return
+  end
+  local m = pt.uiMapID
+  local x, y = pt.position:GetXY()
+  if isSecret(m) or isSecret(x) then return end
+  x, y = x * 100, y * 100
+  if w and w.m == m and math.abs(w.x - x) < 0.05 and math.abs(w.y - y) < 0.05 then return end
+  W.set(m, x, y, "Map pin", true)
 end
 
 -- "/way [zone] x y [note]" -> map, x, y, note (or nil, why)
@@ -117,6 +152,17 @@ function W.update()
   if not w then frame:Hide() return end
   labelText:SetText("|cff66ccff/way|r " .. (w.note or ("%s %.1f, %.1f"):format(mapName(w.m), w.x, w.y)))
   local d, turn = ns.core.bearing(w)
+  -- along the walking way (Walk.lua) with the switch on: point at the path a little ahead, count the yards to walk
+  local ride
+  if d and d >= ARRIVED and W.walking() and ns.walk and ns.walk.aimAlong then
+    local ax, ay, left, r = ns.walk.aimAlong(ns.walk.toStep(w, "way"))
+    if ax then
+      local _, t2 = ns.walk.bearing(ax, ay)
+      if t2 then turn = t2 end
+      d, ride = left or d, r
+    end
+  end
+  if ride then labelText:SetText(labelText:GetText() .. "  |cffaaaaaa(" .. ride .. ")|r") end
   if not d then
     tex:Hide()
     distText:SetText(("|cffaaaaaain %s|r"):format(mapName(w.m)))
@@ -205,4 +251,7 @@ SlashCmdList.AUDHDWAY = function(msg) W.command(msg) end
 
 local ev = ns.newFrame("Way", "Frame")
 ev:RegisterEvent("PLAYER_LOGIN")
-ev:SetScript("OnEvent", function() W.create() end)
+pcall(ev.RegisterEvent, ev, "USER_WAYPOINT_UPDATED")   -- (where this client has the game's map pin)
+ev:SetScript("OnEvent", function(_, event)
+  if event == "USER_WAYPOINT_UPDATED" then pcall(W.onGamePin) else W.create() end
+end)

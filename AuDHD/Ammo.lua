@@ -110,13 +110,15 @@ local function readTrainer()
   end
 end
 
--- the nearest vendor that sells your kind (same continent), with its distance
+-- the nearest vendor that sells your kind (same continent, your side's or both sides'), with its distance
 function M.nearestVendor(kind)
   kind = kind or M.kind()
   if not kind or not ns.ammoVendors then return nil end
+  local side = UnitFactionGroup and UnitFactionGroup("player")
+  side = side == "Alliance" and "A" or side == "Horde" and "H" or nil
   local best, bd
   for _, v in ipairs(ns.ammoVendors) do
-    if (kind == "arrow" and v.a) or (kind == "bullet" and v.b) then
+    if ((kind == "arrow" and v.a) or (kind == "bullet" and v.b)) and not (v.f and side and v.f ~= side) then
       local d = ns.core.bearing({ m = v.m, x = v.x, y = v.y })
       if d and (not bd or d < bd) then best, bd = v, d end
     end
@@ -217,25 +219,45 @@ local function holdBack(h, bought)
     coins(math.ceil(anyway * h.perItem))))
 end
 
--- at a vendor: buy the best ammo of your kind you can use, up to the target
-local function autoBuy()
+-- at a vendor: buy the best ammo of your kind you can use, up to the target. Ammo the game hasn't loaded yet (one you've
+-- never seen, as at a new level: no level to read) is asked for, and the pick waits for it: looked at again every
+-- WAIT_STEP seconds, up to WAIT_TRIES times, then made from what is known
+local WAIT_STEP, WAIT_TRIES = 0.3, 7
+local visit = 0   -- one per vendor window, so a wait from a closed one does nothing
+local autoBuy
+local function pickLater(tries)
+  local v = visit
+  C_Timer.After(WAIT_STEP, function()
+    if v ~= visit or not (MerchantFrame and MerchantFrame:IsShown()) then return end
+    local ok, err = pcall(autoBuy, tries)
+    if not ok then log("AMMO_ERROR", { err = tostring(err) }) end
+  end)
+end
+function autoBuy(tries)
   held = nil
   local on = AuDHDDB.auto and AuDHDDB.auto.ammo
-  if on == false or IsShiftKeyDown() then return end
+  if on == false or (not tries and IsShiftKeyDown()) then return end
   local kind = M.kind()
   if not kind then return end
   local want = kind == "arrow" and 2 or 3
-  local best, bestReq
+  local best, bestReq, waiting
   for i = 1, (GetMerchantNumItems() or 0) do
     local link = GetMerchantItemLink(i)
     if link then
       local _, _, _, _, _, classID, subID = C_Item.GetItemInfoInstant(link)
-      local _, _, _, _, minLevel = C_Item.GetItemInfo(link)
-      if classID == 6 and subID == want and (minLevel or 0) <= UnitLevel("player") and (not bestReq or (minLevel or 0) > bestReq) then
-        best, bestReq = i, minLevel or 0
+      if classID == 6 and subID == want then
+        local name, _, _, _, minLevel = C_Item.GetItemInfo(link)
+        if not name then
+          waiting = true
+          local id = tonumber(link:match("item:(%d+)"))
+          if id and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+        elseif (minLevel or 0) <= UnitLevel("player") and (not bestReq or (minLevel or 0) > bestReq) then
+          best, bestReq = i, minLevel or 0
+        end
       end
     end
   end
+  if waiting and (tries or 0) < WAIT_TRIES and C_Timer then return pickLater((tries or 0) + 1) end
   if not best then return end
   local stackMax = select(8, C_Item.GetItemInfo(GetMerchantItemLink(best)))
   local target = M.target(kind, stackMax)
@@ -281,9 +303,11 @@ frame:SetScript("OnEvent", function(_, event)
   if event == "TRAINER_SHOW" or event == "TRAINER_UPDATE" then
     pcall(readTrainer)
   elseif event == "MERCHANT_SHOW" then
+    visit = visit + 1
     local ok, err = pcall(autoBuy)
     if not ok then log("AMMO_ERROR", { err = tostring(err) }) end
   elseif event == "MERCHANT_CLOSED" then
+    visit = visit + 1
     held = nil
     if StaticPopup_Hide then StaticPopup_Hide("AUDHD_AMMO_ANYWAY") end
   else

@@ -458,7 +458,9 @@ function U.refresh()
 end
 
 -- the game's quest list (All Objectives), hidden while the route window shows when that's switched on. Hidden again each
--- time the game shows it; when it's let go, the game's own Update decides, which shows it only if it has something to show.
+-- time the game shows it; when it's let go, it comes back on the game's own next update (a quest's progress, say), which
+-- shows it only if it has something to show. Never the list's own Update from here: the game's code run by an addon
+-- taints what it writes, and Edit Mode reads the list's values when it lays out the frames (on a level up, say).
 -- Not with the gamepad interface, whose navigation starts at that list. A list another addon made protected waits for the
 -- end of the fight.
 local trackerHidden, trackerHooked = false, false
@@ -476,7 +478,6 @@ function U.applyTracker()
     if f:IsShown() then f:Hide() end
   elseif trackerHidden then
     trackerHidden = false
-    if f.Update then f:Update() else f:Show() end
   end
 end
 local trackerEvents = ns.newFrame("UI", "Frame")

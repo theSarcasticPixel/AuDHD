@@ -35,9 +35,10 @@ function S.money(c)
   else out = ("|cffeda55f%dc|r"):format(k) end
   return (neg and "-" or "") .. out
 end
--- every character's money on this realm, as last seen: AuDHDDB.gold[realm][name] = copper
+-- every character's money on this server, as last seen: AuDHDDB.gold[server][name] = copper (Services' server key)
 local function goldDB()
-  local r = GetRealmName and GetRealmName() or "?"
+  local r = ns.services and ns.services.server()
+  if not r then return {} end
   AuDHDDB.gold = AuDHDDB.gold or {}
   AuDHDDB.gold[r] = AuDHDDB.gold[r] or {}
   return AuDHDDB.gold[r]
@@ -46,13 +47,18 @@ function S.noteGold()
   local name = UnitName and UnitName("player")
   if name and GetMoney then goldDB()[name] = GetMoney() end
 end
--- the total, and { { name, copper } } richest first
+-- the total, and { { name, copper } } richest first: your side's characters only (and any whose side isn't known)
 function S.allGold()
   S.noteGold()
   local total, list = 0, {}
+  local sv = ns.services
+  local mine = sv and sv.mySide and sv.mySide()
   for name, c in pairs(goldDB()) do
-    total = total + c
-    list[#list + 1] = { name, c }
+    local side = sv and sv.sideOf and sv.sideOf(name)
+    if not mine or side == nil or side == true or side == mine then
+      total = total + c
+      list[#list + 1] = { name, c }
+    end
   end
   table.sort(list, function(a, b) return a[2] > b[2] end)
   return total, list

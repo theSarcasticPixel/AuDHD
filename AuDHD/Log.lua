@@ -431,6 +431,41 @@ end
 -- No combat log: in Forever even registering for COMBAT_LOG_EVENT_UNFILTERED is Blizzard-only (the "blocked from an
 -- action" pop-up). Kills come from the XP messages, fights from combat start / end and C_DamageMeter.
 
+-- an action the game stopped ("Interface action failed because of an AddOn"): the addon it blamed, the function, and
+-- the first line of addon or game code under the stopped call (the event fires inside it), with the game's function
+-- nearest above that line. Every addon, not only ours: the game's message doesn't say which. The same one again only
+-- counts up (n), so a repeat every frame can't fill the log
+local blockedSeen = {}
+local function blockedSite()
+  if type(debugstack) ~= "function" then return nil end
+  local stack = debugstack(2, 40, 0) or ""
+  local fn
+  for l in stack:gmatch("[^\n]+") do
+    fn = l:match("^%[C%]: in function [`']([^`']+)'") or fn
+    local path, line = l:match("Interface[/\\]([^:\"%]\n]-%.lua)\"?%]?:(%d+)")
+    if path then
+      path = path:gsub("\\", "/"):gsub("^AddOns/", "")
+      if path ~= "AuDHD/Log.lua" then return path .. ":" .. line, fn end
+      fn = nil
+    end
+  end
+  return nil
+end
+local function noteBlocked(kind, addon, fn)
+  addon, fn = tostring(clean(addon) or "?"), tostring(clean(fn) or "?")
+  local where, call = blockedSite()
+  local key = table.concat({ kind, addon, fn, tostring(where) }, "|")
+  local seen = blockedSeen[key]
+  if seen then
+    seen.n, seen.last = seen.n + 1, GetServerTime()
+    return
+  end
+  blockedSeen[key] = L.add(kind, { addon = addon, fn = fn, where = where, call = call, n = 1,
+                                   combat = InCombatLockdown() or nil })
+end
+function handlers.ADDON_ACTION_BLOCKED(addon, fn) noteBlocked("BLOCKED", addon, fn) end
+function handlers.ADDON_ACTION_FORBIDDEN(addon, fn) noteBlocked("FORBIDDEN", addon, fn) end
+
 frame:SetScript("OnEvent", function(_, event, ...)
   local h = handlers[event]
   if h then

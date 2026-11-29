@@ -130,6 +130,56 @@ F.timedLast = timedLast   -- (the smoke test)
 -- step near the vendor (its other placed goals within TIMED_NEAR yards, or none: you're in that town anyway). An
 -- earlier copy stays when a quest the item is for (ns.questItems) is handed in before that last one; a copy after it
 -- stays too (in case the item is gone by then). A step left with none keeps a note
+-- Every guide: one mob seen at many places but one of them the place to go, the rest alternatives (the arrow takes an
+-- alternative only when you pick it), walks a path: Ghostmaw's 80 sightings along the Riverglades' river had the arrow
+-- held at the middle of two of them. Its places are searched as an area's are instead (`spread`, the engine's): the
+-- nearest first, then on along the path as each is reached
+local WALKER_SPOTS = 10
+local function unalt(packed)
+  local out = {}
+  for spot in packed:gmatch("[^;]+") do
+    local f, n = {}, 0
+    for v in (spot .. ","):gmatch("([^,]*),") do n = n + 1 f[n] = v end
+    if f[6] then f[6] = "" end
+    while n > 0 and f[n] == "" do f[n] = nil n = n - 1 end
+    out[#out + 1] = table.concat(f, ",")
+  end
+  return table.concat(out, ";")
+end
+local function walkers(def)
+  local steps = rawget(def, "steps")
+  if not steps then return 0 end
+  local n = 0
+  for _, step in ipairs(steps) do
+    for _, goal in ipairs(step.goals or {}) do
+      local one = type(goal.fromNpcs) == "table" and #goal.fromNpcs == 1 or (goal.t == "kill" and goal.npc and not goal.fromNpcs)
+      if one and goal.spread == nil then
+        local built, packed = rawget(goal, "spots"), rawget(goal, "spotsPacked")
+        local total, main = 0, 0
+        if type(built) == "table" then
+          for _, s in ipairs(built) do total = total + 1 if not s.alt then main = main + 1 end end
+        elseif type(packed) == "string" then
+          for spot in packed:gmatch("[^;]+") do
+            total = total + 1
+            local f6 = select(6, (spot .. ",,,,,,,"):match("^([^,]*),([^,]*),([^,]*),([^,]*),([^,]*),([^,]*),"))
+            if f6 == "" then main = main + 1 end
+          end
+        end
+        if total >= WALKER_SPOTS and main == 1 then
+          if type(built) == "table" then
+            for _, s in ipairs(built) do s.alt = nil end
+          end
+          if type(packed) == "string" then goal.spotsPacked = unalt(packed) end
+          goal.spread = true
+          n = n + 1
+        end
+      end
+    end
+  end
+  return n
+end
+F.walkers = walkers   -- (the smoke test)
+
 F.lateBuys = {}   -- what was dropped, "<guide>: <item>" (the smoke test)
 local function nearVendor(step, buy)
   for _, goal in ipairs(step.goals or {}) do
@@ -258,8 +308,11 @@ local function patch(def)
   end
   for _, n in ipairs(fix.notes) do
     if n.guide == id then
-      local _, _, goal = find(def, n.t, n.q, n.item, n.npc)
-      if goal then goal.note = n.note else missed(id, n.t .. " " .. (n.q or "item " .. tostring(n.item or n.npc))) end
+      local step, _, goal = find(def, n.t, n.q, n.item, n.npc)
+      -- (`step`: the note of the step that goal is in)
+      if goal and n.step then step.note = n.note
+      elseif goal then goal.note = n.note
+      else missed(id, n.t .. " " .. (n.q or "item " .. tostring(n.item or n.npc))) end
     end
   end
   for _, o in ipairs(fix.optional or {}) do
@@ -311,6 +364,7 @@ if E and E.RegisterGuide then
       pcall(useQuests, def)
       pcall(timedLast, def)
       pcall(buyLate, def)
+      pcall(walkers, def)
     end
     return register(def)
   end
@@ -320,6 +374,6 @@ if E and E.RegisterGuide then
   end
   for _, h in ipairs(E.Guides and E.Guides.List() or {}) do
     local def = h.id and E.Guides.Get(h.id)
-    if def then pcall(useQuests, def) pcall(timedLast, def) pcall(buyLate, def) end
+    if def then pcall(useQuests, def) pcall(timedLast, def) pcall(buyLate, def) pcall(walkers, def) end
   end
 end

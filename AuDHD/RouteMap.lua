@@ -558,6 +558,183 @@ function R.drawRaresWorld()
   end
 end
 
+-- ------------------------------------------------------------------ vendors (AmmoData.lua)
+-- Ammo and reagent vendors, your side's and both sides', on a zone's or a city's map (the map they stand in, or a zone
+-- holding it): each on its own switch, off by default (settings ammoVendorPins, reagentVendorPins). The game's tracking
+-- icons. Not on a continent or the joined-up views
+local VENDOR_ICON = { ammo = "Interface\\Minimap\\Tracking\\Ammunition", reagent = "Interface\\Minimap\\Tracking\\Reagents" }
+local VENDOR_FALLBACK = { ammo = "Interface\\Icons\\INV_Ammo_Arrow_02", reagent = "Interface\\Icons\\INV_Misc_Bag_10" }
+local vendorPins = {}
+local function className(token) return token:sub(1, 1) .. token:sub(2):lower() end
+local function itemName(id)
+  local n = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
+  if not n and GetItemInfo then n = GetItemInfo(id) end
+  if not n and C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+  return n
+end
+-- what a reagent vendor sells, by class: "Mage: Arcane Powder, Rune of Teleportation"
+function R.reagentLines(items)
+  local byClass, order = {}, {}
+  for _, id in ipairs(items or {}) do
+    for cls, spells in pairs(ns.reagentUse and ns.reagentUse[id] or {}) do
+      if not byClass[cls] then byClass[cls] = {} order[#order + 1] = cls end
+      byClass[cls][#byClass[cls] + 1] = itemName(id) or ("for " .. spells)
+    end
+  end
+  table.sort(order)
+  local out = {}
+  for _, cls in ipairs(order) do out[#out + 1] = className(cls) .. ": " .. table.concat(byClass[cls], ", ") end
+  return out
+end
+local function vendorTip(self)
+  local v = self.vendor
+  if not v then return end
+  GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+  GameTooltip:AddLine(v.n, 1, 0.82, 0)
+  if v.t and v.t ~= "" then GameTooltip:AddLine(v.t, 0.7, 0.7, 0.7) end
+  if self.kind == "ammo" then
+    GameTooltip:AddLine((v.a and v.b) and "Arrows and bullets" or v.a and "Arrows" or "Bullets", 1, 1, 1)
+  else
+    for _, l in ipairs(R.reagentLines(v.r)) do GameTooltip:AddLine(l, 1, 1, 1, true) end
+  end
+  if ns.way then GameTooltip:AddLine("Click: walk there", 0.4, 0.8, 1) end
+  GameTooltip:Show()
+end
+function R.vendorPinsOn(kind)
+  return (kind == "ammo" and AuDHDDB.ammoVendorPins or kind == "reagent" and AuDHDDB.reagentVendorPins) and true or false
+end
+function R.drawVendorsWorld()
+  for _, p in ipairs(vendorPins) do p:Hide() end
+  if not (WorldMapFrame and WorldMapFrame:IsShown()) or AuDHDDB.mapHidden then return end
+  if not (R.vendorPinsOn("ammo") or R.vendorPinsOn("reagent")) then return end
+  local cv = canvas()
+  local mapID = WorldMapFrame:GetMapID()
+  if not (cv and mapID) then return end
+  local info = C_Map.GetMapInfo and C_Map.GetMapInfo(mapID)
+  if not (info and info.mapType and info.mapType >= 3) then return end
+  local P = placer(mapID)   -- (the game's map, or the joined-up one)
+  local w, h = cv:GetWidth(), cv:GetHeight()
+  if not w or w <= 0 then return end
+  local scale = cv:GetScale() or 1
+  local level = (spawnFrame and spawnFrame:GetFrameLevel() or above(cv)) - 1
+  local side = UnitFactionGroup and UnitFactionGroup("player")
+  side = side == "Alliance" and "A" or side == "Horde" and "H" or nil
+  local size = 16 / scale
+  local ammoAt = {}
+  if R.vendorPinsOn("ammo") then
+    for _, v in ipairs(ns.ammoVendors or {}) do ammoAt[v.n .. "@" .. v.m] = true end
+  end
+  local n = 0
+  for _, kind in ipairs({ "ammo", "reagent" }) do
+    local list = R.vendorPinsOn(kind) and (kind == "ammo" and ns.ammoVendors or ns.reagentVendors) or {}
+    for _, v in ipairs(list) do
+      if not (v.f and side and v.f ~= side) then
+        local x, y = P.at(v.m, v.x, v.y)
+        if x then
+          n = n + 1
+          local pin = vendorPins[n]
+          if not pin then
+            pin = onFrame(cv)
+            pin.tex = pin:CreateTexture(nil, "ARTWORK")
+            pin.tex:SetAllPoints()
+            pin:EnableMouse(true)
+            if pin.SetMouseClickEnabled then pin:SetMouseClickEnabled(false) end
+            pin:SetScript("OnEnter", vendorTip)
+            pin:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            vendorPins[n] = pin
+            ours[pin] = true
+          end
+          if pin.kind ~= kind then
+            if pin.tex:SetTexture(VENDOR_ICON[kind]) == false then pin.tex:SetTexture(VENDOR_FALLBACK[kind]) end
+            pin.kind = kind
+          end
+          pin.vendor = v
+          pin:SetParent(cv)
+          pin:SetFrameLevel(math.max(1, level))
+          pin:SetSize(size, size)
+          pin:ClearAllPoints()
+          -- (a vendor of both sorts: the reagent icon beside the ammo one)
+          local dx = (kind == "reagent" and ammoAt[v.n .. "@" .. v.m]) and size * 0.6 or 0
+          pin:SetPoint("CENTER", cv, "TOPLEFT", x * w + dx, -y * h)
+          pin:Show()
+        end
+      end
+    end
+  end
+end
+R.vendorPins = vendorPins   -- (the smoke test)
+-- the vendor pin under the mouse, clicked: your waypoint (Way.lua), its own arrow along the walking way
+function R.clickVendor()
+  if not (ns.way and ns.way.set) then return false end
+  for _, p in ipairs(vendorPins) do
+    if p:IsShown() and p.vendor and p:IsMouseOver() then
+      local v = p.vendor
+      ns.way.set(v.m, v.x, v.y, v.n, nil, true)
+      print(("|cff66ccffAuDHD|r: walking to %s (the X on the waypoint arrow stops it)"):format(v.n))
+      return true
+    end
+  end
+  return false
+end
+
+-- ------------------------------------------------------------------ a beast to tame (PetSkills.lua)
+-- The beast picked in the pet skills window: its spawn spots, on any map that holds them but the joined-up views
+local PET_ICON = "Interface\\Icons\\Ability_Hunter_BeastTaming"
+local petPins = {}
+local function petTip(self)
+  local b = self.beast
+  if not b then return end
+  GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+  GameTooltip:AddLine(b.n, 1, 0.82, 0)
+  GameTooltip:AddLine(("%s, level %s"):format(b.fam, b.lv), 0.7, 0.7, 0.7)
+  local t = ns.pets.teaches(self.i)
+  if t then GameTooltip:AddLine("Teaches: " .. t, 0.4, 0.8, 1, true) end
+  GameTooltip:Show()
+end
+function R.drawPetWorld()
+  for _, p in ipairs(petPins) do p:Hide() end
+  if not (ns.pets and WorldMapFrame and WorldMapFrame:IsShown()) or AuDHDDB.mapHidden then return end
+  local b, i = ns.pets.shown()
+  if not b then return end
+  local cv = canvas()
+  local mapID = WorldMapFrame:GetMapID()
+  if not (cv and mapID) then return end
+  local P = placer(mapID)   -- (the game's map, or the joined-up one)
+  local w, h = cv:GetWidth(), cv:GetHeight()
+  if not w or w <= 0 then return end
+  local scale = cv:GetScale() or 1
+  local level = (spawnFrame and spawnFrame:GetFrameLevel() or above(cv)) + 1
+  local size = 20 / scale
+  local n = 0
+  for _, s in ipairs(ns.pets.spots(i)) do
+    local x, y = P.at(s.m, s.x, s.y)
+    if x then
+      n = n + 1
+      local pin = petPins[n]
+      if not pin then
+        pin = onFrame(cv)
+        pin.tex = pin:CreateTexture(nil, "ARTWORK")
+        pin.tex:SetAllPoints()
+        pin.tex:SetTexture(PET_ICON)
+        pin:EnableMouse(true)
+        if pin.SetMouseClickEnabled then pin:SetMouseClickEnabled(false) end
+        pin:SetScript("OnEnter", petTip)
+        pin:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        petPins[n] = pin
+        ours[pin] = true
+      end
+      pin.beast, pin.i = b, i
+      pin:SetParent(cv)
+      pin:SetFrameLevel(math.max(1, level))
+      pin:SetSize(size, size)
+      pin:ClearAllPoints()
+      pin:SetPoint("CENTER", cv, "TOPLEFT", x * w, -y * h)
+      pin:Show()
+    end
+  end
+end
+R.petPins = petPins   -- (the smoke test)
+
 -- ------------------------------------------------------------------ gathering (Gather.lua)
 -- The herb and ore nodes the tracked list still needs, on a zone's map: the game's Find Herbs and Find Minerals icons,
 -- grey where your skill is too low. Not on the joined-up views
@@ -777,6 +954,245 @@ function R.drawExtrasWorld()
   end
 end
 function R.extrasShown() return shown end
+
+-- ------------------------------------------------------------------ death skips (Settings > Maps, off by default)
+-- Where a death sends you: the game puts a dead character at the graveyard closest to the corpse among those the zone
+-- it died in sends its dead to, for its faction (GraveyardData.lua: by zone; Forever's links by subzone aren't known).
+-- The world map shows a spirit healer at each graveyard a place on the continent sends you to; hover the map and the
+-- one a death there sends you to is lit, the place and its graveyard named at the map's top left (zones from the
+-- client's terrain, ZoneGrid.lua)
+local CONTINENT = { [0] = 1415, [1] = 1414 }
+local TEAM = { Horde = 67, Alliance = 469 }
+local HEALER_ATLAS, HEALER_ICON = "poi-graveyard-neutral", "Interface\\Icons\\Spell_Holy_Resurrection"
+-- the graveyards a map's zone sends its dead to, from the map or the zone it's in (a city, a town's map)
+local function zoneLinks(mapID)
+  local Z = ns.graveyardData.zones
+  for _ = 1, 4 do
+    if not mapID then return nil end
+    if Z[mapID] then return Z[mapID], mapID end
+    local info = C_Map.GetMapInfo(mapID)
+    if not info or (info.mapType and info.mapType < 3) then return nil end
+    mapID = info.parentMapID
+  end
+end
+-- the graveyard a death at (u, v) of continent c's map (0..1) sends you to, and its zone's map; nil at sea or where no
+-- zone's graveyards are known
+local TILE = 1600 / 3
+local CHUNK = TILE / 16
+local gridRows = {}   -- [continent][row] = { { first column, past the last, zone map }, ... }, read when first asked
+-- the zone map a spot in world yards is in, from the client's terrain (ZoneGrid.lua: the map's own lookup only knows a
+-- box round each zone); nil at sea, false when the continent has no grid
+local function gridZone(c, X, Y)
+  local G = ns.zoneGrid and ns.zoneGrid[c]
+  if not G then return false end
+  local r = math.floor((32 * TILE - X) / CHUNK)
+  local col = math.floor((32 * TILE - Y) / CHUNK)
+  if r < 0 or r > 1023 then return nil end
+  gridRows[c] = gridRows[c] or {}
+  local runs = gridRows[c][r]
+  if not runs then
+    runs = {}
+    for a, n, z in (G.rows[r] or ""):gmatch("(%d+),(%d+),(%d+)") do
+      a = tonumber(a)
+      runs[#runs + 1] = { a, a + tonumber(n), G.zones[tonumber(z)] }
+    end
+    gridRows[c][r] = runs
+  end
+  for _, run in ipairs(runs) do
+    if col < run[1] then return nil end
+    if col < run[2] then return run[3] end
+  end
+end
+R.gridZone = gridZone   -- (the smoke test)
+local function deathAt(c, u, v)
+  local cont, G = CONTINENT[c], ns.graveyardData
+  local team = TEAM[UnitFactionGroup("player") or ""]
+  if not (cont and G and team and ns.walk) then return nil end
+  local _, X, Y = ns.walk.toWorld(cont, u * 100, v * 100)
+  if not X then return nil end
+  local links, zone = nil, nil
+  local z = gridZone(c, X, Y)
+  if z then
+    links, zone = zoneLinks(z)
+  elseif z == false and C_Map.GetMapInfoAtPosition then
+    local ok, info = pcall(C_Map.GetMapInfoAtPosition, cont, u, v)
+    if ok and info then links, zone = zoneLinks(info.mapID) end
+  end
+  if not links then return nil end
+  local best, bd
+  for k = 1, #links, 2 do
+    local g, t = G.yards[links[k]], links[k + 1]
+    if g and g[1] == c and (t == 0 or t == team) then
+      local d = (g[2] - X) ^ 2 + (g[3] - Y) ^ 2
+      if not bd or d < bd then best, bd = links[k], d end
+    end
+  end
+  if best then return best, zone end
+end
+R.deathAt = deathAt   -- (the smoke test)
+-- the graveyards some zone of continent c sends your faction's dead to: [continent:team] = { [graveyard] = true }
+local deathYards = {}
+local function yardsOn(c)
+  local team = TEAM[UnitFactionGroup("player") or ""]
+  local G = ns.graveyardData
+  if not (team and G) then return {} end
+  local key = c .. ":" .. team
+  if deathYards[key] then return deathYards[key] end
+  local set = {}
+  for _, links in pairs(G.zones) do
+    for k = 1, #links, 2 do
+      local g, t = G.yards[links[k]], links[k + 1]
+      if g and g[1] == c and (t == 0 or t == team) then set[links[k]] = true end
+    end
+  end
+  deathYards[key] = set
+  return set
+end
+-- "Duskwood, Darkshire" as "Darkshire (Duskwood)"
+local function yardName(g)
+  local zone, place = tostring(g[4]):match("^(.-), (.+)$")
+  return zone and (place .. " (" .. zone .. ")") or tostring(g[4])
+end
+-- the hover box's text for a spot on a map (0..1), and the graveyard's id
+function R.deathHover(mapID, u, v)
+  local c, X, Y = ns.walk.toWorld(mapID, u * 100, v * 100)
+  local cont = c and CONTINENT[c]
+  if not cont then return nil end
+  local cu, cv = ns.walk.toMap(cont, X, Y)
+  if not cu then return nil end
+  local gid, zone = deathAt(c, cu, cv)
+  local g = gid and ns.graveyardData.yards[gid]
+  if not g then return nil end
+  local info = C_Map.GetMapInfo and C_Map.GetMapInfo(zone)
+  return ((info and info.name) or "") .. "\nRespawn: |cff40ff40" .. yardName(g) .. "|r", gid
+end
+local deathPins, deathCount = {}, 0
+local hoverBox, lit   -- (the graveyard pin lit by the hover)
+local function deathPin(cv, i)
+  local f = deathPins[i]
+  if f then return f end
+  f = onFrame(cv)
+  f.icon = f:CreateTexture(nil, "ARTWORK")
+  f.icon:SetAllPoints()
+  local atlas = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(HEALER_ATLAS)
+  if atlas and f.icon.SetAtlas then f.icon:SetAtlas(HEALER_ATLAS) else f.icon:SetTexture(HEALER_ICON) end
+  f.glow = f:CreateTexture(nil, "BACKGROUND")
+  f.glow:SetPoint("CENTER")
+  f.glow:SetTexture("Interface\\AddOns\\AuDHD\\Media\\dot")
+  f.glow:SetVertexColor(1, 0.82, 0, 0.9)
+  f.glow:Hide()
+  f.label = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  f.label:SetPoint("TOP", f, "BOTTOM", 0, -1)
+  f:EnableMouse(true)
+  if f.SetMouseClickEnabled then f:SetMouseClickEnabled(false) end
+  f:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine("Spirit healer: " .. tostring(self.name), 0.4, 0.8, 1)
+    GameTooltip:AddLine("Hover the map: the one a death there sends you to lights up", 1, 1, 1, true)
+    GameTooltip:Show()
+  end)
+  f:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  deathPins[i] = f
+  ours[f] = true
+  return f
+end
+-- a spirit healer lit (bigger, a gold glow behind it, its name gold), or none
+local function light(gid)
+  if lit and lit.gid == gid and lit:IsShown() then return end
+  if lit then lit.glow:Hide() lit.label:SetTextColor(1, 1, 1) lit.icon:SetScale(1) lit = nil end
+  for _, p in ipairs(deathPins) do
+    if gid and p.gid == gid and p:IsShown() then
+      p.glow:SetSize(p:GetWidth() * 2.4, p:GetHeight() * 2.4)
+      p.glow:Show()
+      p.icon:SetScale(1.4)
+      p.label:SetTextColor(1, 0.82, 0)
+      lit = p
+      return
+    end
+  end
+end
+R.deathLight, R.deathLit = light, function() return lit and lit.gid end   -- (the smoke test)
+-- the hover box at the map's top left and the spirit healer for the place under the cursor lit, while the map shows
+local function hover(cv)
+  local sc = WorldMapFrame.ScrollContainer
+  if not hoverBox then
+    hoverBox = onFrame(sc)
+    hoverBox:SetPoint("TOPLEFT", sc, "TOPLEFT", 8, -8)
+    hoverBox.bg = hoverBox:CreateTexture(nil, "BACKGROUND")
+    hoverBox.bg:SetAllPoints()
+    hoverBox.bg:SetColorTexture(0, 0, 0, 0.7)
+    hoverBox.text = hoverBox:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    hoverBox.text:SetPoint("TOPLEFT", 8, -6)
+    hoverBox.text:SetJustifyH("LEFT")
+    ours[hoverBox] = true
+    local wait = 0
+    hoverBox.watch = onFrame(sc)
+    ours[hoverBox.watch] = true
+    hoverBox.watch:SetScript("OnUpdate", function(_, dt)
+      wait = wait - dt
+      if wait > 0 then return end
+      wait = 0.05
+      local text, gid
+      local mapID = AuDHDDB.deathSkipLines and WorldMapFrame:GetMapID()
+      if mapID and sc:IsMouseOver() and WorldMapFrame.GetNormalizedCursorPosition then
+        local u, v = WorldMapFrame:GetNormalizedCursorPosition()
+        if u and u >= 0 and u <= 1 and v >= 0 and v <= 1 then text, gid = R.deathHover(mapID, u, v) end
+      end
+      light(gid)
+      if not text then hoverBox:Hide() return end
+      hoverBox.text:SetText(text)
+      hoverBox:SetSize((hoverBox.text:GetStringWidth() or 100) + 16, (hoverBox.text:GetStringHeight() or 28) + 12)
+      hoverBox:SetFrameLevel(above(canvas()) + 20)
+      hoverBox:Show()
+    end)
+  end
+  hoverBox.watch:Show()
+end
+-- (redrawn every half second with the map: the healer lit and the hover box stay as they were, in the same frame)
+function R.drawDeathWorld()
+  deathCount = 0
+  local keep = lit and lit.gid
+  for _, p in ipairs(deathPins) do p:Hide() end
+  light(nil)
+  local function off()
+    if hoverBox then hoverBox:Hide() hoverBox.watch:Hide() end
+  end
+  if not (AuDHDDB.deathSkipLines and ns.graveyardData and ns.walk and WorldMapFrame and WorldMapFrame:IsShown()) then return off() end
+  local cv = canvas()
+  local mapID = WorldMapFrame:GetMapID()
+  if not (cv and mapID) then return off() end
+  local w, h = cv:GetWidth(), cv:GetHeight()
+  if not w or w <= 0 then return off() end
+  local c = ns.walk.toWorld(mapID, 50, 50)
+  if not CONTINENT[c] then return off() end
+  local scale = cv:GetScale() or 1
+  local P = placer(mapID)
+  local base = above(cv)
+  local G, n = ns.graveyardData, 0
+  for gid in pairs(yardsOn(c)) do
+    local g = G.yards[gid]
+    local x, y = P.yards(c, g[2], g[3])
+    if x and P.inView(x, y) then
+      n = n + 1
+      local pin = deathPin(cv, n)
+      local size = 16 / scale
+      pin:SetParent(cv)
+      pin:SetFrameLevel(base + 16)
+      pin:SetSize(size, size)
+      pin.label:SetText(yardName(g))
+      if pin.label.SetScale then pin.label:SetScale(1 / scale) end
+      pin.name = yardName(g)
+      pin.gid = gid
+      pin:ClearAllPoints()
+      pin:SetPoint("CENTER", cv, "TOPLEFT", x * w, -y * h)
+      pin:Show()
+    end
+  end
+  hover(cv)
+  light(keep)
+  deathCount = n
+end
+R.deathCount = function() return deathCount end   -- (the smoke test)
 
 -- ------------------------------------------------------------------ minimap
 local miniPins, miniTrail, TRAIL_STEP = {}, {}, 12
@@ -1026,6 +1442,60 @@ function R.drawGatherMinimap()
   end
 end
 
+-- the ammo and reagent vendors near you on the minimap (the switches as on the world map), your side's and both sides'
+local vendorMiniFrame, vendorMini, nVendorMini = nil, {}, 0
+local vendorSpot = setmetatable({}, { __mode = "k" })   -- a vendor -> its world spot { c, x, y }, worked out once
+function R.drawVendorsMinimap()
+  for i = 1, nVendorMini do vendorMini[i]:Hide() end
+  nVendorMini = 0
+  if not (R.vendorPinsOn("ammo") or R.vendorPinsOn("reagent")) then return 0 end
+  local v = miniView()
+  if not v then return 0 end
+  local side = UnitFactionGroup and UnitFactionGroup("player")
+  side = side == "Alliance" and "A" or side == "Horde" and "H" or nil
+  local k = v.radiusPx / v.radiusYards
+  if not vendorMiniFrame then vendorMiniFrame = ns.newFrame("RouteMap", "Frame", nil, Minimap); vendorMiniFrame:SetAllPoints(Minimap) end
+  vendorMiniFrame:SetFrameLevel(Minimap:GetFrameLevel() + 3)
+  local ammoAt = {}
+  for _, kind in ipairs({ "ammo", "reagent" }) do
+    local list = R.vendorPinsOn(kind) and (kind == "ammo" and ns.ammoVendors or ns.reagentVendors) or {}
+    for _, e in ipairs(list) do
+      if not (e.f and side and e.f ~= side) then
+        local s = vendorSpot[e]
+        if not s then
+          s = { c = false }
+          local ok, c2, wpos = pcall(C_Map.GetWorldPosFromMapPos, e.m, CreateVector2D(e.x / 100, e.y / 100))
+          if ok and wpos and c2 then s.c = c2; s.x, s.y = wpos:GetXY() end
+          vendorSpot[e] = s
+        end
+        if s.c == v.cont then
+          local x, y = -(s.y - v.ay), s.x - v.ax
+          if x * x + y * y <= (v.radiusYards * 0.92) ^ 2 then
+            if v.rotates and v.facing then
+              local cs, sn = math.cos(v.facing), math.sin(v.facing)
+              x, y = x * cs + y * sn, -x * sn + y * cs
+            end
+            local key = e.n .. "@" .. e.m
+            if kind == "ammo" then ammoAt[key] = true end
+            nVendorMini = nVendorMini + 1
+            local tex = vendorMini[nVendorMini]
+            if not tex then tex = vendorMiniFrame:CreateTexture(nil, "OVERLAY"); tex:SetSize(12, 12); vendorMini[nVendorMini] = tex end
+            if tex.kind ~= kind then
+              if tex:SetTexture(VENDOR_ICON[kind]) == false then tex:SetTexture(VENDOR_FALLBACK[kind]) end
+              tex.kind = kind
+            end
+            tex:ClearAllPoints()
+            tex:SetPoint("CENTER", Minimap, "CENTER", x * k + ((kind == "reagent" and ammoAt[key]) and 7 or 0), y * k)
+            tex:Show()
+          end
+        end
+      end
+    end
+  end
+  return nVendorMini
+end
+R.vendorMini = vendorMini   -- (the smoke test)
+
 -- ------------------------------------------------------------------ a route another addon sent (SideRoute.lua)
 -- Its next stops numbered on the world map in their own colour, joined by the way there (walks and the flights you know:
 -- Route.lua's between, far), under ours, and the way from
@@ -1151,6 +1621,59 @@ function R.drawSideMinimap()
   return #groups, dots
 end
 
+-- ------------------------------------------------------------------ your own waypoint (Way.lua)
+-- With the switch on (mapPinWay): the walking way from you to your waypoint (/way, or a pin you put on the map), in its
+-- own colour, on the world map and the minimap; a faint straight line where no way is known (yet). The game draws the
+-- pin itself
+local WAY = { 0.4, 0.8, 1 }
+local wayFrame, wayLines, wayTrail = nil, {}, {}
+local function wayNow() return ns.way and ns.way.walking and ns.way.walking() or nil end
+function R.drawWayWorld()
+  for _, l in ipairs(wayLines) do l:Hide() end
+  local wp = wayNow()
+  if not wp or not (WorldMapFrame and WorldMapFrame:IsShown()) or AuDHDDB.mapHidden then return end
+  local cv = canvas()
+  local mapID = WorldMapFrame:GetMapID()
+  if not (cv and mapID) then return end
+  local w, h = cv:GetWidth(), cv:GetHeight()
+  if not w or w <= 0 then return end
+  local scale = cv:GetScale() or 1
+  if not wayFrame then wayFrame = onFrame(cv); ours[wayFrame] = true end
+  local P = placer(mapID)
+  wayFrame:SetParent(cv)
+  wayFrame:SetAllPoints(cv)
+  wayFrame:SetFrameLevel(above(cv) + 17)
+  wayFrame:Show()
+  local line, pathLine, used = liner(wayFrame, wayLines, cv, w, h, scale, P)
+  local m = C_Map.GetBestMapForUnit("player")
+  local pos = m and not isSecret(m) and C_Map.GetPlayerMapPosition(m, "player")
+  if not pos then return 0 end
+  local px, py = pos:GetXY()
+  local sx, sy = P.at(m, px * 100, py * 100, true)
+  local p = ns.walk and ns.walk.toStep(wp, "way")
+  local drawn = false
+  if p and sx then
+    local k = p.at or 1
+    if not p.pts[k] then k = k + 2 end
+    local x, y = P.yards(p.c, p.pts[k], p.pts[k + 1])
+    if x then line(sx, sy, x, y, WAY[1], WAY[2], WAY[3], 0.8) end
+    drawn = pathLine(p, k, WAY[1], WAY[2], WAY[3], 0.8)
+  end
+  if sx and not drawn then
+    local x, y = P.at(wp.m, wp.x, wp.y)
+    if x then line(sx, sy, x, y, WAY[1], WAY[2], WAY[3], FAINT) end
+  end
+  return used()
+end
+function R.drawWayMinimap()
+  for _, t in ipairs(wayTrail) do t:Hide() end
+  local wp = wayNow()
+  local v = wp and miniView()
+  if not v then return 0 end
+  local p = ns.walk and ns.walk.toStep(wp, "way")
+  return p and trail(v, p, wayTrail, WAY) or 0
+end
+
 -- the drawing, protected: an error is logged once (MAP_ERROR, with where it happened) instead of vanishing (the path
 -- showed for a split second and never again)
 local logged = {}
@@ -1170,15 +1693,33 @@ function R.refresh()
   if R.routeBox and R.routeBox() then safe(R.showRouteBox, "routeBox") end   -- (defined below)
   safe(R.drawWorld, "drawWorld")
   safe(R.drawSpawnsWorld, "drawSpawnsWorld")
-  safe(R.drawRaresWorld, "drawRaresWorld"); safe(R.drawGatherWorld, "drawGatherWorld"); safe(R.drawExtrasWorld, "drawExtrasWorld"); safe(R.drawSideWorld, "drawSideWorld")
+  safe(R.drawRaresWorld, "drawRaresWorld"); safe(R.drawVendorsWorld, "drawVendorsWorld"); safe(R.drawPetWorld, "drawPetWorld"); safe(R.drawWayWorld, "drawWayWorld"); safe(R.drawGatherWorld, "drawGatherWorld"); safe(R.drawExtrasWorld, "drawExtrasWorld"); safe(R.drawSideWorld, "drawSideWorld"); safe(R.drawDeathWorld, "drawDeathWorld")
   safe(R.drawMinimap, "drawMinimap")
   safe(R.drawSpawnsMinimap, "drawSpawnsMinimap"); safe(R.drawGatherMinimap, "drawGatherMinimap")
-  safe(R.drawSideMinimap, "drawSideMinimap")
+  safe(R.drawSideMinimap, "drawSideMinimap"); safe(R.drawWayMinimap, "drawWayMinimap"); safe(R.drawVendorsMinimap, "drawVendorsMinimap")
+end
+-- everything on the world map, while it's open
+function R.drawAllWorld()
+  if WorldMapFrame and WorldMapFrame:IsShown() then safe(R.drawWorld, "drawWorld"); safe(R.drawSpawnsWorld, "drawSpawnsWorld"); safe(R.drawRaresWorld, "drawRaresWorld"); safe(R.drawVendorsWorld, "drawVendorsWorld"); safe(R.drawPetWorld, "drawPetWorld"); safe(R.drawWayWorld, "drawWayWorld"); safe(R.drawGatherWorld, "drawGatherWorld"); safe(R.drawExtrasWorld, "drawExtrasWorld"); safe(R.drawSideWorld, "drawSideWorld"); safe(R.drawDeathWorld, "drawDeathWorld") end
+end
+-- the pins are sized for the canvas's zoom when drawn, and the map zooms the canvas under them: drawn again the frame
+-- its zoom or size changes, so they never show at the wrong size. True when it drew
+local seenScale, seenWidth
+function R.watchZoom()
+  local cv = canvas()
+  if not (cv and WorldMapFrame:IsShown()) then seenScale, seenWidth = nil, nil return false end
+  local s, w = cv:GetScale(), cv:GetWidth()
+  if s == seenScale and w == seenWidth then return false end
+  local first = seenScale == nil
+  seenScale, seenWidth = s, w
+  if first then return false end   -- (just opened: its own OnShow draws)
+  R.drawAllWorld()
+  return true
 end
 -- a route another addon sent changed (SideRoute.lua)
 function R.refreshSide()
   safe(R.drawSideWorld, "drawSideWorld")
-  safe(R.drawSideMinimap, "drawSideMinimap")
+  safe(R.drawSideMinimap, "drawSideMinimap"); safe(R.drawWayMinimap, "drawWayMinimap"); safe(R.drawVendorsMinimap, "drawVendorsMinimap")
 end
 
 -- a tick box in the world map's bottom left corner: the route's numbers and lines on that map, on or off, apart from
@@ -1288,7 +1829,7 @@ function R.hookOpenMap()
   toldOpenMap = true
   R.ringOpenMap()
   local function redraw()
-    if WorldMapFrame and WorldMapFrame:IsShown() then safe(R.drawWorld, "drawWorld"); safe(R.drawSpawnsWorld, "drawSpawnsWorld"); safe(R.drawRaresWorld, "drawRaresWorld"); safe(R.drawGatherWorld, "drawGatherWorld"); safe(R.drawExtrasWorld, "drawExtrasWorld"); safe(R.drawSideWorld, "drawSideWorld") end
+    if WorldMapFrame and WorldMapFrame:IsShown() then safe(R.drawWorld, "drawWorld"); safe(R.drawSpawnsWorld, "drawSpawnsWorld"); safe(R.drawRaresWorld, "drawRaresWorld"); safe(R.drawVendorsWorld, "drawVendorsWorld"); safe(R.drawPetWorld, "drawPetWorld"); safe(R.drawWayWorld, "drawWayWorld"); safe(R.drawGatherWorld, "drawGatherWorld"); safe(R.drawExtrasWorld, "drawExtrasWorld"); safe(R.drawSideWorld, "drawSideWorld"); safe(R.drawDeathWorld, "drawDeathWorld") end
   end
   api.RegisterCallback("AuDHD", "OpenMap_ViewChanged", redraw)
   api.RegisterCallback("AuDHD", "OpenMap_StitchedChanged", redraw)
@@ -1297,14 +1838,30 @@ function R.enable()
   safe(R.hookOpenMap, "hookOpenMap")
   if WorldMapFrame then
     WorldMapFrame:HookScript("OnShow", function() safe(showRouteBox, "routeBox") end)
-    WorldMapFrame:HookScript("OnShow", function() safe(R.drawWorld, "drawWorld"); safe(R.drawSpawnsWorld, "drawSpawnsWorld"); safe(R.drawRaresWorld, "drawRaresWorld"); safe(R.drawGatherWorld, "drawGatherWorld"); safe(R.drawExtrasWorld, "drawExtrasWorld"); safe(R.drawSideWorld, "drawSideWorld") end)
+    WorldMapFrame:HookScript("OnShow", function() safe(R.drawWorld, "drawWorld"); safe(R.drawSpawnsWorld, "drawSpawnsWorld"); safe(R.drawRaresWorld, "drawRaresWorld"); safe(R.drawVendorsWorld, "drawVendorsWorld"); safe(R.drawPetWorld, "drawPetWorld"); safe(R.drawWayWorld, "drawWayWorld"); safe(R.drawGatherWorld, "drawGatherWorld"); safe(R.drawExtrasWorld, "drawExtrasWorld"); safe(R.drawSideWorld, "drawSideWorld"); safe(R.drawDeathWorld, "drawDeathWorld") end)
     if WorldMapFrame.OnMapChanged then
-      hooksecurefunc(WorldMapFrame, "OnMapChanged", function() safe(R.drawWorld, "drawWorld"); safe(R.drawSpawnsWorld, "drawSpawnsWorld"); safe(R.drawRaresWorld, "drawRaresWorld"); safe(R.drawGatherWorld, "drawGatherWorld"); safe(R.drawExtrasWorld, "drawExtrasWorld"); safe(R.drawSideWorld, "drawSideWorld") end)
+      -- and again a frame later, the canvas then at the new map's size and zoom
+      hooksecurefunc(WorldMapFrame, "OnMapChanged", function() safe(R.drawWorld, "drawWorld"); safe(R.drawSpawnsWorld, "drawSpawnsWorld"); safe(R.drawRaresWorld, "drawRaresWorld"); safe(R.drawVendorsWorld, "drawVendorsWorld"); safe(R.drawPetWorld, "drawPetWorld"); safe(R.drawWayWorld, "drawWayWorld"); safe(R.drawGatherWorld, "drawGatherWorld"); safe(R.drawExtrasWorld, "drawExtrasWorld"); safe(R.drawSideWorld, "drawSideWorld"); safe(R.drawDeathWorld, "drawDeathWorld"); C_Timer.After(0, function() safe(R.drawAllWorld, "drawAllWorld") end) end)
     end
   end
+  -- a click on a vendor's pin (the pins let clicks through, so the map's own still work): walk there. Not after a drag
+  local sc = WorldMapFrame and WorldMapFrame.ScrollContainer
+  if sc and sc.HookScript then
+    local downX, downY
+    sc:HookScript("OnMouseDown", function(_, button) if button == "LeftButton" then downX, downY = GetCursorPosition() end end)
+    sc:HookScript("OnMouseUp", function(_, button)
+      if button ~= "LeftButton" or not downX then return end
+      local x, y = GetCursorPosition()
+      local moved = math.abs(x - downX) + math.abs(y - downY)
+      downX, downY = nil, nil
+      if moved < 6 then safe(R.clickVendor, "clickVendor") end
+    end)
+  end
   -- the minimap follows you; the world map follows your position (the line from you) and its zoom
-  C_Timer.NewTicker(0.2, function() safe(R.drawMinimap, "drawMinimap"); safe(R.drawSpawnsMinimap, "drawSpawnsMinimap"); safe(R.drawGatherMinimap, "drawGatherMinimap"); safe(R.drawSideMinimap, "drawSideMinimap") end)
+  C_Timer.NewTicker(0.2, function() safe(R.drawMinimap, "drawMinimap"); safe(R.drawSpawnsMinimap, "drawSpawnsMinimap"); safe(R.drawGatherMinimap, "drawGatherMinimap"); safe(R.drawSideMinimap, "drawSideMinimap"); safe(R.drawWayMinimap, "drawWayMinimap"); safe(R.drawVendorsMinimap, "drawVendorsMinimap") end)
+  local zoomWatch = ns.newFrame("RouteMap", "Frame")
+  zoomWatch:SetScript("OnUpdate", function() safe(R.watchZoom, "watchZoom") end)
   C_Timer.NewTicker(0.5, function()
-    if WorldMapFrame and WorldMapFrame:IsShown() then safe(R.drawWorld, "drawWorld"); safe(R.drawSpawnsWorld, "drawSpawnsWorld"); safe(R.drawRaresWorld, "drawRaresWorld"); safe(R.drawGatherWorld, "drawGatherWorld"); safe(R.drawExtrasWorld, "drawExtrasWorld"); safe(R.drawSideWorld, "drawSideWorld") end
+    if WorldMapFrame and WorldMapFrame:IsShown() then safe(R.drawWorld, "drawWorld"); safe(R.drawSpawnsWorld, "drawSpawnsWorld"); safe(R.drawRaresWorld, "drawRaresWorld"); safe(R.drawVendorsWorld, "drawVendorsWorld"); safe(R.drawPetWorld, "drawPetWorld"); safe(R.drawWayWorld, "drawWayWorld"); safe(R.drawGatherWorld, "drawGatherWorld"); safe(R.drawExtrasWorld, "drawExtrasWorld"); safe(R.drawSideWorld, "drawSideWorld"); safe(R.drawDeathWorld, "drawDeathWorld") end
   end)
 end

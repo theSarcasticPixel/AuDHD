@@ -12,12 +12,17 @@ local function say(msg) print("|cff66ccffAuDHD|r: " .. msg) end
 function Q.on() return not AuDHDDB.questLogMarksOff end
 function Q.listOn() return not AuDHDDB.addedListOff end
 
+-- the guide you're on, or nil (no route picked: no + or - and no list, there's no route to add to)
+local function guide()
+  local E = AuDHDEngine and AuDHDEngine.Engine
+  return E and E.GetGuide and E.GetGuide() or nil
+end
+function Q.hasRoute() return guide() ~= nil end
 -- the quests the guide you're on takes: any step's goal, worked out again when the guide changes
 local guideOf, guideSet
 local function onRoute(q)
-  local E = AuDHDEngine and AuDHDEngine.Engine
-  local g = E and E.GetGuide and E.GetGuide()
-  if g ~= guideOf then
+  local g = guide()
+  if g ~= guideOf or not guideSet then
     guideOf, guideSet = g, {}
     for _, st in ipairs(g and g.steps or {}) do
       for _, goal in ipairs(st.goals or {}) do
@@ -90,7 +95,7 @@ end
 local function decorate(row)
   local q = row.questID
   local b = deco[row]
-  local kind = Q.on() and type(q) == "number" and not isSecret(q) and Q.kind(q)
+  local kind = Q.on() and Q.hasRoute() and type(q) == "number" and not isSecret(q) and Q.kind(q)
   if not kind or kind == "route" then
     if b then b:Hide() end
     return
@@ -159,7 +164,7 @@ function Q.addedList()
   return out
 end
 function Q.drawPanel()
-  local list = Q.listOn() and ns.extra and QuestMapFrame and QuestMapFrame:IsVisible() and WorldMapFrame and Q.addedList()
+  local list = Q.listOn() and Q.hasRoute() and ns.extra and QuestMapFrame and QuestMapFrame:IsVisible() and WorldMapFrame and Q.addedList()
   if not (list and #list > 0) then
     if panel then panel:Hide() end
     return

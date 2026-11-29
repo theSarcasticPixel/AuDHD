@@ -1,6 +1,6 @@
 -- What your characters carry: bags, the bank (as it was when you last closed it) and mail (in their mailbox, or on the
 -- way to them), shown on item tooltips and in a search window. Equipped gear is left out. Only your characters on this
--- realm, the ones AuDHD has seen log in (ns.services). Saved by item id: AuDHDDB.items[realm][name] = { bags = {[id] =
+-- server and side, the ones AuDHD has seen log in (ns.services). Saved by item id: AuDHDDB.items[server][name] = { bags = {[id] =
 -- n}, bank = {}, mail = {}, transit = { { id, n, t, from } }, class, bankSeen }, and every slot in order for the bag
 -- windows: bagSlots / bankSlots = { { link, n } or false (empty), ... }
 local _, ns = ...
@@ -10,12 +10,18 @@ ns.altItems = A
 local ARRIVED = 65 * 60   -- mail with items takes an hour: after that, what isn't in the mailbox has been collected
 local MAX_FOUND = 40
 
-local function realm() return GetRealmName and GetRealmName() end
+local function realm() return ns.services and ns.services.server and ns.services.server() end
 local function me() return ns.services and ns.services.me and ns.services.me() end
 local function same(a, b) return ns.services and ns.services.sameChar and ns.services.sameChar(a, b) end
+-- your characters on this server and side (a side not known counts)
 local function chars()
   local r = realm()
-  return r and AuDHDDB.chars and AuDHDDB.chars[r] or {}
+  local all = r and AuDHDDB.chars and AuDHDDB.chars[r] or {}
+  local side = ns.services and ns.services.mySide and ns.services.mySide()
+  if not side then return all end
+  local out = {}
+  for name, s in pairs(all) do if s == true or s == side then out[name] = s end end
+  return out
 end
 -- the saved name of one of your characters, from a name typed or shown by the game ("Bankie", "Bankie Smith")
 local function known(name)
