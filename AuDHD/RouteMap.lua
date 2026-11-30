@@ -1,7 +1,8 @@
 -- The route ahead on the maps, so you know which way you're heading while you work:
 -- * World map: the next steps as numbered pins (1 = the step you're on), joined by the walking way in route order (each
 --   stretch in the colour of the step it leads to), with the way from you to step 1. Steps on another map show when the map you're looking at contains them.
--- * Minimap: the next few steps as numbered dots; one beyond the minimap's edge sits on the rim in its direction.
+-- * Minimap: the next few steps as numbered dots; one beyond the minimap's edge sits on the rim in its direction. The
+--   spawn dots of the step on top's objectives in their colours, and dimmer ones for the route's other quests in your log.
 -- * A route another addon sends (SideRoute.lua), on both maps the same way, in its own colour, under ours.
 -- Our own frames only (pins on the map canvas, one line frame, dots on the minimap): nothing protected.
 local _, ns = ...
@@ -13,6 +14,7 @@ local MINIMAP_YARDS = { outdoor = { [0] = 466.6667, 400, 333.3333, 266.6667, 200
                         indoor = { [0] = 300, 240, 180, 120, 80, 50 } }
 local COLOURS = { accept = { 1, 0.82, 0 }, turnin = { 0.25, 0.9, 0.25 }, ["do"] = { 1, 0.45, 0.2 } }
 local OTHER = { 0.45, 0.7, 1 }
+local OTHER_DOT = { 0.85, 0.85, 0.85 }   -- the minimap's spawn dots of the route's other quests in your log
 -- a path takes the colour of the step it leads to
 local function colourOf(step) return step and COLOURS[step.k] or OTHER end
 local isSecret = issecretvalue or function() return false end
@@ -75,7 +77,7 @@ local function camps(goal)
   end
   return #p > 0 and { { m = goal.map, p = p, o = isObject(goal) } } or nil
 end
-local ringKey, ringMem
+local ringMem, nRingMem = {}, 0   -- by key, cleared when it grows
 local function guideMembers(step)
   if not R.spawnsOn() then return {} end
   local E = AuDHDEngine and AuDHDEngine.Engine
@@ -86,13 +88,14 @@ local function guideMembers(step)
   local parts = { tostring(goals), step.i, each and "each" or "camps" }
   for _, r in ipairs(step.rows) do parts[#parts + 1] = r.k == "do" and tostring(r.g) or "-" end
   local key = table.concat(parts, ",")
-  if key == ringKey then return ringMem end
+  if ringMem[key] then return ringMem[key] end
   local out = {}
   for i, r in ipairs(step.rows) do
     local goal = r.k == "do" and r.g and goals[r.g]
     out[i] = { sp = goal and ((each and everySpawn(goal)) or camps(goal) or everySpawn(goal)) or nil }
   end
-  ringKey, ringMem = key, out
+  if nRingMem > 40 then ringMem, nRingMem = {}, 0 end
+  ringMem[key], nRingMem = out, nRingMem + 1
   return out
 end
 local function members(step)
@@ -102,6 +105,36 @@ local function members(step)
   return step.mem or {}
 end
 R.members = members   -- (the smoke test)
+
+-- the spawns of the route's quests ahead that are in your log, objectives still open, but for the step on top's (their
+-- dots on the minimap, under its own): { sp, ... } per objective
+local DOTS_AHEAD = 12
+local function inLog(q)
+  return q and C_QuestLog and C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(q) ~= nil
+end
+local function othersAhead(cur)
+  local out, seen = {}, {}
+  for _, r in ipairs(cur and cur.rows or {}) do if cur.i and r.g then seen[cur.i .. ":" .. r.g] = true end end
+  for k = 1, DOTS_AHEAD do
+    local step = ns.core.peek(k)
+    if not step then break end
+    if step.rows and step.i then
+      local mem = members(step)
+      for idx, r in ipairs(step.rows) do
+        local key = step.i .. ":" .. tostring(r.g)
+        if r.k == "do" and r.g and not seen[key] and inLog(r.q) and mem[idx] then
+          seen[key] = true
+          out[#out + 1] = mem[idx]
+        end
+      end
+    elseif step.k == "do" and inLog(step.q) and not seen[step] then
+      seen[step] = true
+      for _, m in ipairs(step.mem or {}) do out[#out + 1] = m end
+    end
+  end
+  return out
+end
+R.othersAhead = othersAhead   -- (the smoke test)
 
 -- the places ahead: { step, n, of } where n = 1 for the first place of the step you're on; step is that place (a guide
 -- step's stop, else the step itself), of the step it's part of
@@ -1339,8 +1372,9 @@ function R.drawSpawnsMinimap()
   for i = 1, nMiniSpawn do miniSpawnTex[i]:Hide() end
   nMiniSpawn = 0
   if not Minimap or AuDHDDB.mapHidden then return end
-  local mem = members(ns.core.current())
-  if #mem == 0 then return end
+  local cur = ns.core.current()
+  local mem, more = members(cur), othersAhead(cur)
+  if #mem == 0 and #more == 0 then return end
   local m = C_Map.GetBestMapForUnit("player")
   if not m or isSecret(m) then return end
   local pos = C_Map.GetPlayerMapPosition(m, "player")
@@ -1358,8 +1392,12 @@ function R.drawSpawnsMinimap()
   if not miniSpawnFrame then miniSpawnFrame = ns.newFrame("RouteMap", "Frame", nil, Minimap); miniSpawnFrame:SetAllPoints(Minimap) end
   miniSpawnFrame:SetFrameLevel(Minimap:GetFrameLevel() + 3)
   local k = radiusPx / radiusYards
-  for mi, mm in ipairs(mem) do
-    local c = ns.PALETTE[(mi - 1) % #ns.PALETTE + 1]
+  -- the other quests' first, in one dim colour and smaller, so the step on top's sit over them
+  local all = {}
+  for _, mm in ipairs(more) do all[#all + 1] = { mm, OTHER_DOT, true } end
+  for mi, mm in ipairs(mem) do all[#all + 1] = { mm, ns.PALETTE[(mi - 1) % #ns.PALETTE + 1] } end
+  for _, it in ipairs(all) do
+    local mm, c, dim = it[1], it[2], it[3]
     for _, group in ipairs(mm.sp or {}) do
       local w = worldOf(group)
       for j = 1, #w - 2, 3 do
@@ -1375,8 +1413,9 @@ function R.drawSpawnsMinimap()
             local tex = miniSpawnTex[nMiniSpawn]
             -- a target: tiny centre, see-through fill, thin ring, in the objective's colour (objects a little smaller)
             if not tex then tex = miniSpawnFrame:CreateTexture(nil, "OVERLAY"); tex:SetTexture("Interface\\AddOns\\AuDHD\\Media\\target"); miniSpawnTex[nMiniSpawn] = tex end
-            tex:SetSize(group.o and 10 or 12, group.o and 10 or 12)
-            tex:SetVertexColor(c[1], c[2], c[3], 0.9)
+            local size = (group.o and 10 or 12) - (dim and 3 or 0)
+            tex:SetSize(size, size)
+            tex:SetVertexColor(c[1], c[2], c[3], dim and 0.6 or 0.9)
             tex:ClearAllPoints()
             tex:SetPoint("CENTER", Minimap, "CENTER", x * k, y * k)
             tex:Show()

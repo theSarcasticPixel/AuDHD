@@ -373,7 +373,7 @@ function A.show(text)
     win:SetScript("OnDragStart", win.StartMoving)
     win:SetScript("OnDragStop", win.StopMovingOrSizing)
     win:SetClampedToScreen(true)
-    if UISpecialFrames then table.insert(UISpecialFrames, "AuDHDFind") end
+    ns.pad.escCloses("AuDHDFind")
     local title = win:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     title:SetPoint("TOP", 0, -16)
     title:SetText("Find an item on your characters")
@@ -553,7 +553,7 @@ local function bagWindow(name)
   w:SetScript("OnDragStart", w.StartMoving)
   w:SetScript("OnDragStop", w.StopMovingOrSizing)
   w:SetClampedToScreen(true)
-  if UISpecialFrames then table.insert(UISpecialFrames, global) end
+  ns.pad.escCloses(global)
   w.char, w.view, w.slots, w.tabs = name, "bags", {}, {}
   w.title = w:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   w.title:SetPoint("TOP", 0, -16)

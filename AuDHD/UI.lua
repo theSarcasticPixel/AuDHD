@@ -155,7 +155,12 @@ function U.create()
   later:SetPoint("RIGHT", skip, "LEFT", -4, 0)
   tip(later, "Skip for now: it comes back only once you've been 500+ yards from it and are within 200 yards again")
   local note = button(frame, "Note", 50, function()
-    ChatFrame_OpenChat("/audhd note ", DEFAULT_CHAT_FRAME)
+    if ns.pad.ui() then   -- (the chat box, opened from here, would block the controller interface)
+      ns.pad.ask("A note for this step:", { { "Save", function(t) if t ~= "" then ns.core.command("note " .. t) end end },
+        { CANCEL or "Cancel" } }, { edit = true })
+    else
+      ChatFrame_OpenChat("/audhd note ", DEFAULT_CHAT_FRAME)
+    end
   end)
   note:SetPoint("LEFT", back, "RIGHT", 4, 0)
   -- Chronicle installed (Chronicle.lua): play the current step's quest lines; hidden without it

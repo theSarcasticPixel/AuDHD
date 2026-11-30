@@ -1,5 +1,5 @@
 -- Mob tooltips: the quest items this mob drops for quests in your log that still need them, with the chance we know or
--- guess, and what you've had yourself so far: "Dewy Lasher Frond 25% · you 2/9 (22%)". A tooltip post-hook, unit and
+-- guess, and what you've had yourself so far: "1/5 Dewy Lasher Frond   25%  2 in 9 kills (22%)". A tooltip post-hook, unit and
 -- loot APIs and our own data only: nothing protected.
 -- Your own count: kills of the mob while a quest in your log still needs the item, and the corpses that had it. Forever
 -- won't let addons read the combat log, so a kill is a mob you were fighting (on your or your pet's threat table, and
@@ -21,6 +21,12 @@ end
 local function npcID(unit) return npcOfGuid(UnitGUID(unit)) end
 
 -- still needed: the quest is in your log and the objective naming this item isn't finished
+-- the objective of questID naming item, or nil
+local function objectiveOf(questID, item)
+  for _, o in ipairs(C_QuestLog.GetQuestObjectives(questID) or {}) do
+    if o.text and not isSecret(o.text) and o.text:find(item, 1, true) then return o end
+  end
+end
 local function stillNeeded(questID, item)
   if not C_QuestLog.IsOnQuest(questID) then return false end
   local objs = C_QuestLog.GetQuestObjectives(questID)
@@ -159,12 +165,16 @@ function D.lines(unit)
   for _, d in ipairs(id and ns.questDrops[id] or {}) do
     if stillNeeded(d.q, d.i) then
       local title = C_QuestLog.GetTitleForQuestID(d.q) or ("quest " .. d.q)
-      -- (a chance the data only guessed: no number, ask for your kills instead)
-      local known = d.g and "|cffaaaaaaUnsure, please upload logged data|r"
-        or ("%d%%%s"):format(math.floor(d.p + 0.5), d.m and "" or " (est.)")
+      -- (a chance the data only guessed: no number; with none of your kills counted yet, ask for them)
       local k, got = D.mine(id, d.i)
-      local mine = k and ("  |cff88ccffyou %d/%d (%d%%)|r"):format(got, k, math.floor(100 * got / k + 0.5)) or ""
-      out[#out + 1] = { ("|cffffd100%s|r"):format(d.i), known .. mine, title }
+      local known = d.g and (k and "|cffaaaaaaUnsure|r" or "|cffaaaaaaUnsure, please upload logged data|r")
+        or ("%d%%%s"):format(math.floor(d.p + 0.5), d.m and "" or " (est.)")
+      local mine = k and ("  |cff88ccff%d in %d kill%s (%d%%)|r"):format(got, k, k == 1 and "" or "s", math.floor(100 * got / k + 0.5)) or ""
+      -- how many you have of how many, as the game's own lines
+      local o = objectiveOf(d.q, d.i)
+      local count = o and o.numRequired and o.numRequired > 0 and not isSecret(o.numFulfilled)
+        and ("%d/%d "):format(o.numFulfilled or 0, o.numRequired) or ""
+      out[#out + 1] = { ("|cffffd100%s%s|r"):format(count, d.i), known .. mine, title }
     end
   end
   return out

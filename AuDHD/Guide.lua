@@ -134,8 +134,12 @@ local function stepOf(i, wp)
   local lines, rows, ui = {}, {}, {}
   local hearth
   if aim and OPEN[aim.status] then itemsToUse(raws[aim.index], ui) end   -- (the goal the arrow leads to first)
+  -- the arrow flying straight to this step's flight's landing (from whichever flight master gets there soonest): the
+  -- walk to the flight master the guide names before it isn't the way, so it isn't said
+  local flies = wp and wp.stepIndex == i and wp.kind == "fly" and wp.goalIndex
   for _, g in ipairs(v.goals) do
-    if OPEN[g.status] and not g.folded and not g.header and g.t ~= "note" then
+    if OPEN[g.status] and not g.folded and not g.header and g.t ~= "note"
+      and not (flies and g.t == "goto" and g.index and g.index < flies) then
       aim = aim or g
       if g.t == "hearth" then hearth = true end
       local text = lineOf(g, i, wp)
@@ -236,14 +240,16 @@ local function open(v) return v and v.status ~= "done" and v.status ~= "na" and 
 -- goals with a place are stops, and a goal with none goes with the one before it in its step (a pick-up from an item
 -- with its loot, an escort with its pick-up). They're taken in the order that walks least (straight yards, from where
 -- you stand to the first place after them) when that saves at least SAVE yards on the guide's order, or on the order
--- shown, so it doesn't flicker. A quest's goals keep the guide's order, a quest comes after the hand-in it needs and
+-- shown, so it doesn't flicker. The stop on top stays there while it's open and you're within STAY yards of it: walking
+-- near another quest's place doesn't take you off the one you're doing. A quest's goals keep the guide's order, a quest comes after the hand-in it needs and
 -- after the loot that starts it, and nothing goes between an escort's pick-up and its end. Not while a timed or extra
 -- quest is on top, nor during an escort. The engine ticks off goals done ahead of its step.
 -- plan = { seq = the steps in that order, each with only its goals there (seq[1]: where the arrow leads), last = the
 -- last step in it, steps = { [j] = true }, accepts = { [quest] = true }, saved = yards }
 local SAVE, MOST_STOPS, MOST_STEPS = 100, 10, 12
+local STAY = 200   -- yards: the stop on top stays there while it's open and you're this near it
 local MOVES = { accept = true, turnin = true, kill = true, collect = true, complete = true, interact = true, use = true }
-local shownOrder   -- the stops last shown, by key
+local shownOrder, shownGuide   -- the stops last shown, by key, and their guide (a key is only its step and goal)
 local function apart(ax, ay, bx, by) return math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2) end
 local function lengthOf(order, sx, sy, ex, ey)
   local d, px, py = 0, sx, sy
@@ -336,6 +342,7 @@ function planOf(E, i)
   if not (W and guide and guide.steps) then return nil end
   local c0, sx, sy = W.player()
   if not c0 then return nil end
+  if shownGuide ~= (guide.id or guide) then shownOrder, shownGuide = nil, guide.id or guide end
   local units, last, ex, ey = {}, nil, nil, nil
   for j = i, math.min(E.GetStepCount(), i + MOST_STEPS) do
     local v = E.GetStepView(j)
@@ -472,6 +479,12 @@ function planOf(E, i)
     chosen = prev
   elseif guideLen - bestLen >= SAVE then
     chosen = best
+  end
+  local top = shownOrder and shownOrder[1] and byKey[shownOrder[1]]
+  if top and chosen[1] ~= top and apart(sx, sy, top.X, top.Y) <= STAY then
+    local kept = { top }
+    for _, u in ipairs(chosen) do if u ~= top then kept[#kept + 1] = u end end
+    if keeps(kept, before, glue) then chosen = kept end
   end
   shownOrder = {}
   for k, u in ipairs(chosen) do shownOrder[k] = u.key end
@@ -1141,7 +1154,7 @@ function P.show(onClose)
     win.content = ns.newFrame("Guide", "Frame", nil, scroll)
     win.content:SetSize(340, 10)
     scroll:SetScrollChild(win.content)
-    tinsert(UISpecialFrames, "AuDHDGuidePicker")
+    ns.pad.escCloses("AuDHDGuidePicker")
   end
   win:SetScript("OnHide", onClose)
   fill()
@@ -1279,7 +1292,7 @@ function OR.show()
     -- the list follows the log while it's open (a quest abandoned or taken); the route's quests are read once per opening
     orWin:RegisterEvent("QUEST_LOG_UPDATE")
     orWin:SetScript("OnEvent", function() if orWin:IsShown() then orFill() end end)
-    tinsert(UISpecialFrames, "AuDHDOffRoute")
+    ns.pad.escCloses("AuDHDOffRoute")
   end
   orQuests = routeQuests()
   orFill()

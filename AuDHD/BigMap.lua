@@ -599,6 +599,7 @@ local function create()
     frame:Hide()
     if ToggleWorldMap then ToggleWorldMap() elseif WorldMapFrame then WorldMapFrame:Show() end
   end)
+  if ns.pad.ui() then game:Hide() end   -- (opened from addon code, it blocks the controller interface)
   -- the map itself: drag to pan (the window moves by its title bar), scroll to zoom where the cursor is
   view = ns.newFrame("BigMap", "Frame", nil, frame)
   view:SetPoint("TOPLEFT", 8, -38)
@@ -669,7 +670,7 @@ local function create()
     update()
   end)
   st.size = AuDHDDB.bigMapZoom or 256
-  if UISpecialFrames then table.insert(UISpecialFrames, "AuDHDBigMap") end
+  ns.pad.escCloses("AuDHDBigMap")
   frame:Hide()
 end
 
@@ -688,6 +689,7 @@ end
 function AuDHD_ToggleBigMap()
   if B.held and B.held() and not (isOn() and AuDHDDB.bigMapReplace) then
     if B.bindKeys then B.bindKeys() end
+    if ns.pad.ui() then return end
     if ToggleWorldMap then ToggleWorldMap() elseif WorldMapFrame then WorldMapFrame:Show() end
     return
   end
@@ -712,7 +714,7 @@ local function bindKeys()
   keys.later = nil
   ClearOverrideBindings(keys)
   held = {}
-  if isOn() and AuDHDDB.bigMapReplace and GetBindingKey then
+  if isOn() and AuDHDDB.bigMapReplace and GetBindingKey and not ns.pad.ui() then   -- (the game's map key, as it is)
     for _, k in ipairs({ GetBindingKey("TOGGLEWORLDMAP") }) do
       SetOverrideBinding(keys, false, k, "AUDHD_BIGMAP")
       held[#held + 1] = k

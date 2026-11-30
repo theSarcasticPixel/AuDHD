@@ -4,7 +4,8 @@
 -- the oil / stone on the weapon.; each its own (both can be on:), read off the weapon's tooltip. self buffs, per class,
 -- each group a buff you keep on (any of its spells counts): a hunter's aspect, a druid's Mark of the Wild and Thorns, a
 -- priest's Fortitude and Inner Fire, a paladin's blessing and aura, a mage's Arcane Intellect and armor, a warlock's
--- Demon Skin / Armor, a shaman's Lightning Shield. Up whenever it's off and you have one of its spells in your book.;
+-- Demon Skin / Armor, a shaman's Lightning Shield; and every other buff of your class you know (BuffData.lua, from the
+-- game's spell list), each its own. Up whenever it's off and you have one of its spells in your book.;
 -- "simlarly with druid/priest/paladin buffs". Which one: the last of the group you cast (an aspect for travel, Cheetah
 -- or Pack, doesn't count), else the first you know. Cast on yourself.
 -- food: food in your bags that makes you Well Fed, and no Well Fed on you: click to eat it.; and a weapon imbue scroll
@@ -33,23 +34,44 @@ local IMBUES = ranks({
 -- have any rank (Classic keeps every rank). The aspects listed
 local GROUPS = {
   { class = "HUNTER", key = "aspect", what = "No aspect on", list = true, travel = { ["Aspect of the Cheetah"] = true, ["Aspect of the Pack"] = true },
-    spells = { { "Aspect of the Hawk", 13165 }, { "Aspect of the Monkey", 13163 }, { "Aspect of the Wild", 20043 },
-               { "Aspect of the Beast", 13161 }, { "Aspect of the Cheetah", 5118 }, { "Aspect of the Pack", 13159 } } },
+    spells = { { "Aspect of the Hawk", 13165 }, { "Aspect of the Falcon", 469145 }, { "Aspect of the Monkey", 13163 },
+               { "Aspect of the Wild", 20043 }, { "Aspect of the Beast", 13161 }, { "Aspect of the Viper", 415423 },
+               { "Aspect of the Cheetah", 5118 }, { "Aspect of the Pack", 13159 } } },
   { class = "DRUID", key = "mark", spells = { { "Mark of the Wild", 1126 }, { "Gift of the Wild", 21849 } } },
   { class = "DRUID", key = "thorns", spells = { { "Thorns", 467 } } },
   { class = "PRIEST", key = "fortitude", spells = { { "Power Word: Fortitude", 1243 }, { "Prayer of Fortitude", 21562 } } },
   { class = "PRIEST", key = "innerfire", spells = { { "Inner Fire", 588 } } },
+  { class = "PRIEST", key = "spirit", spells = { { "Divine Spirit", 14752 }, { "Prayer of Spirit", 27681 } } },
+  { class = "PRIEST", key = "shadowprot", spells = { { "Shadow Protection", 976 }, { "Prayer of Shadow Protection", 27683 } } },
   { class = "PALADIN", key = "blessing", what = "No blessing on",
     spells = { { "Blessing of Might", 19740 }, { "Blessing of Wisdom", 19742 }, { "Blessing of Kings", 20217 },
-               { "Blessing of Salvation", 1038 }, { "Blessing of Light", 19977 }, { "Blessing of Sanctuary", 20911 } } },
+               { "Blessing of Salvation", 1038 }, { "Salvation", 1038 }, { "Blessing of Light", 19977 },
+               { "Blessing of Sanctuary", 20911 }, { "Greater Blessing of Might", 25782 }, { "Greater Blessing of Wisdom", 25894 },
+               { "Greater Blessing of Kings", 25898 }, { "Greater Blessing of Light", 25890 }, { "Mass Salvation", 25895 } } },
   { class = "PALADIN", key = "aura", what = "No aura on",
     spells = { { "Devotion Aura", 465 }, { "Retribution Aura", 7294 }, { "Concentration Aura", 19746 }, { "Sanctity Aura", 20218 },
                { "Shadow Resistance Aura", 19876 }, { "Frost Resistance Aura", 19888 }, { "Fire Resistance Aura", 19891 } } },
   { class = "MAGE", key = "intellect", spells = { { "Arcane Intellect", 1459 }, { "Arcane Brilliance", 23028 } } },
   { class = "MAGE", key = "armor", what = "No armor on", spells = { { "Frost Armor", 168 }, { "Ice Armor", 7302 }, { "Mage Armor", 6117 } } },
-  { class = "WARLOCK", key = "armor", what = "No armor on", spells = { { "Demon Skin", 687 }, { "Demon Armor", 706 } } },
-  { class = "SHAMAN", key = "shield", spells = { { "Lightning Shield", 324 } } },
+  { class = "MAGE", key = "magic", spells = { { "Amplify Magic", 1008 }, { "Dampen Magic", 604 } } },
+  { class = "WARLOCK", key = "armor", what = "No armor on", spells = { { "Demon Skin", 687 }, { "Demon Armor", 706 }, { "Fel Armor", 403619 } } },
+  { class = "SHAMAN", key = "shield", what = "No shield on", list = true,
+    spells = { { "Lightning Shield", 324 }, { "Water Shield", 408510 }, { "Earth Shield", 408514 } } },
 }
+-- every other buff of a class (BuffData.lua): a group of its own, keyed by its name ("Trueshot Aura": trueshotaura)
+local IDS = {}   -- spell name -> every id it has in the game's spell list
+do
+  local grouped = {}
+  for _, g in ipairs(GROUPS) do for _, sp in ipairs(g.spells) do grouped[g.class .. sp[1]] = true end end
+  for class, list in pairs(ns.buffData or {}) do
+    for _, b in ipairs(list) do
+      IDS[b[1]] = b[2]
+      if not grouped[class .. b[1]] then
+        GROUPS[#GROUPS + 1] = { class = class, key = b[1]:lower():gsub("[^%a]", ""), spells = { { b[1], b[2][1] } } }
+      end
+    end
+  end
+end
 -- weapon items, best first per kind
 local OILS = { 20749, 20750, 20748, 20746, 20747, 20744, 20745 }   -- wizard and mana oils
 local STONES = { 18262, 12404, 12643, 7964, 7965, 2871, 3241, 2863, 3240, 2862, 3239 }   -- sharpening stones, weightstones
@@ -63,6 +85,12 @@ local function db()
 end
 local function knownId(id)
   return (IsPlayerSpell and IsPlayerSpell(id)) or (IsSpellKnown and IsSpellKnown(id)) or false
+end
+-- a buff spell you know: any of its ranks (the rank 1 id, then every id the game's spell list has for it)
+local function knownSpell(sp)
+  if knownId(sp[2]) then return true end
+  for _, id in ipairs(IDS[sp[1]] or {}) do if knownId(id) then return true end end
+  return false
 end
 local function known(map, name)
   for id, n in pairs(map) do
@@ -339,6 +367,12 @@ local AURA_IDS = {
     432145, 432146, 432147, 432148, 432149, 466739, 470743, 470744, 470745, 470746, 470748, 470749, 470753, 1213479,
     1270462 },
 }
+for name, ids in pairs(IDS) do
+  local have, list = {}, AURA_IDS[name] or {}
+  for _, id in ipairs(list) do have[id] = true end
+  for _, id in ipairs(ids) do if not have[id] then list[#list + 1] = id end end
+  AURA_IDS[name] = list
+end
 -- one of these spells on you: true or false, or nil when the game won't say (names hidden in a fight, a read refused)
 local function auraOn(names)
   local blocked = false
@@ -370,7 +404,7 @@ for gi, g in ipairs(GROUPS) do
   for _, sp in ipairs(g.spells) do BYNAME[sp[1]] = k end
   local function knownNames()
     local out = {}
-    for _, sp in ipairs(g.spells) do if knownId(sp[2]) then out[#out + 1] = sp[1] end end
+    for _, sp in ipairs(g.spells) do if knownSpell(sp) then out[#out + 1] = sp[1] end end
     return out
   end
   local names = {}
@@ -817,7 +851,8 @@ local function listRow(kind, b, i)
   rowsOf[kind] = rowsOf[kind] or {}
   local rows = rowsOf[kind]
   if rows[i] then return rows[i] end
-  local r = ns.newFrame("Imbue", "Button", nil, b, "SecureActionButtonTemplate")
+  -- (named: the controller's A clicks it through a key binding, which names its button: Gamepad.lua)
+  local r = ns.newFrame("Imbue", "Button", "AuDHD_" .. kind .. "Row" .. i, b, "SecureActionButtonTemplate")
   r:SetSize(26, 26)
   r:SetPoint("TOPLEFT", b, "BOTTOMLEFT", 7, -32 - (i - 1) * ROW)
   r:RegisterForClicks("AnyUp", "AnyDown")

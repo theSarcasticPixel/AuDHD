@@ -121,6 +121,15 @@ function C.setWaypoint(step)
   -- not off to the vendor before you can pay: you kill things where you are until then
   C.target = (step and step.m and step.x and step.y and not C.weaponShort(step)) and step or nil
   C.goalTarget = C.target
+  -- the log: where the arrow leads, each time that changes
+  local t = C.target
+  local at = t and ("%d %.1f,%.1f"):format(t.m, t.x, t.y) or nil
+  if at ~= C.loggedAt then
+    C.loggedAt = at
+    if t and ns.log then
+      ns.log.add("ARROW", { tm = t.m, tx = math.floor(t.x * 10 + 0.5) / 10, ty = math.floor(t.y * 10 + 0.5) / 10, text = t.t })
+    end
+  end
   C.caveTick()
 end
 
@@ -620,9 +629,7 @@ local HELP = { { "(show/hide)", "ui" }, { "note <text>" }, { "done", "guide" }, 
   { "bags [all|close|<name>]" }, { "ah [scan|on|off|price <item>]" }, { "gather [<list>|show|hide|stop]", "gather" }, { "blocked", "walk" }, { "unblock", "walk" },
   { "where", "track" }, { "guides", "picker" }, { "dungeons [name]", "dungeons" }, { "extra", "extra" },
   { "share", "share" }, { "report", "share" }, { "log" } }
-SLASH_AUDHD1 = "/audhd"
-SLASH_AUDHD2 = "/wfn"
-SlashCmdList.AUDHD = function(input)
+function C.command(input)
   local cmd, rest = (input or ""):match("^%s*(%S*)%s*(.-)%s*$")
   cmd = cmd:lower()
   if cmd == "" then
@@ -776,4 +783,5 @@ SlashCmdList.AUDHD = function(input)
     say(table.concat(parts, ", "))
   end
 end
+ns.pad.slash("AUDHD", C.command, function() return { "/audhd", "/wfn" } end)
 

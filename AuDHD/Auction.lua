@@ -1934,7 +1934,13 @@ local function pickList(anchor)
   if listPicker:IsShown() then listPicker:Hide() return end
   local items = {}
   for i, l in ipairs(lists()) do items[#items + 1] = { l.name .. " |cff999999(" .. #l.items .. ")|r", function() shop.index = i AuDHDDB.ahList = i end } end
-  items[#items + 1] = { "New list...", function() StaticPopup_Show("AUDHD_AH_NEWLIST") end }
+  items[#items + 1] = { "New list...", function()
+    if ns.pad.ui() then
+      ns.pad.ask(StaticPopupDialogs.AUDHD_AH_NEWLIST.text, { { OKAY or "OK", A.addList }, { CANCEL or "Cancel" } }, { edit = true })
+    else
+      StaticPopup_Show("AUDHD_AH_NEWLIST")
+    end
+  end }
   items[#items + 1] = { "Import (Auctionator)...", A.showImport }
   if ns.gather then
     local cur = currentList()
@@ -1967,17 +1973,18 @@ local function pickList(anchor)
   listPicker:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -2)
   listPicker:Show()
 end
+function A.addList(name)
+  if name == "" then return end
+  local all = lists()
+  all[#all + 1] = { name = name, items = {} }
+  shop.index, AuDHDDB.ahList = #all, #all
+  if pages.shop then pages.shop.refresh() end
+end
 StaticPopupDialogs.AUDHD_AH_NEWLIST = {
   text = "Name for the new shopping list:", button1 = OKAY or "OK", button2 = CANCEL or "Cancel", hasEditBox = 1,
   OnAccept = function(self)
     local box = self.editBox or self.EditBox
-    local name = box and box:GetText() or ""
-    if name ~= "" then
-      local all = lists()
-      all[#all + 1] = { name = name, items = {} }
-      shop.index, AuDHDDB.ahList = #all, #all
-      if pages.shop then pages.shop.refresh() end
-    end
+    A.addList(box and box:GetText() or "")
   end,
   timeout = 0, whileDead = 1, hideOnEscape = 1,
 }

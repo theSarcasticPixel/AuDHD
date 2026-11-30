@@ -600,7 +600,7 @@ local function window(name, w, h, title)
   f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
   f:Hide()
   setTitle(f, title)
-  if UISpecialFrames then table.insert(UISpecialFrames, name) end
+  ns.pad.escCloses(name)
   return f
 end
 

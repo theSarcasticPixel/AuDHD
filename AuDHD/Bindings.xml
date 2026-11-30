@@ -3,4 +3,5 @@
   <Binding name="CLICK AuDHDGoFishing:LeftButton" category="ADDONS" />
   <Binding name="CLICK AuDHDTargetMob:LeftButton" category="ADDONS" />
   <Binding name="AUDHD_BIGMAP" category="ADDONS">AuDHD_ToggleBigMap()</Binding>
+  <Binding name="AUDHD_PADFOCUS" category="ADDONS">AuDHD_PadFocus()</Binding>
 </Bindings>

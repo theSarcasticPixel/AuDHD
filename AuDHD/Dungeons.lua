@@ -457,7 +457,7 @@ local function create()
   qs:SetScrollChild(p.content)
   p.none = p:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   p.none:SetPoint("TOPLEFT", 2, -116)
-  tinsert(UISpecialFrames, "AuDHDDungeons")
+  ns.pad.escCloses("AuDHDDungeons")
 end
 function DG.show(key)
   local D, why = ready()

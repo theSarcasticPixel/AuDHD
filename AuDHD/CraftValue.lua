@@ -368,7 +368,7 @@ function C.shopButtons()
   local sf = form()
   if not sf then return end
   if not shopButton then
-    shopButton = ns.newFrame("CraftValue", "Button", "AuDHDCraftShop", sf, "UIPanelButtonTemplate")
+    shopButton = ns.pad.inside("CraftValue", "Button", "AuDHDCraftShop", sf, "UIPanelButtonTemplate")
     shopButton:SetText("Add to shopping")
     shopButton:SetSize(120, 22)
     shopButton:SetScript("OnClick", shopClick)

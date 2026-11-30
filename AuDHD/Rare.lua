@@ -312,7 +312,9 @@ function R.actionKeys()
     for i = 1, 12 do
       local target = bar[2] .. i
       if _G[target] then
-        for _, key in ipairs({ GetBindingKey(bar[1] .. i) }) do out[#out + 1] = { key, target } end
+        for _, key in ipairs({ GetBindingKey(bar[1] .. i) }) do
+          if not (ns.pad.ui() and ns.pad.padKey(key)) then out[#out + 1] = { key, target } end
+        end
       end
     end
   end

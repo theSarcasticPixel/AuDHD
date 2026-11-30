@@ -86,10 +86,10 @@ local TABS = {
     { "Bank opens with your bags", function() return not ns.altItems or ns.altItems.bankWithBags() end,
       function(on) if ns.altItems then ns.altItems.setBankWithBags(on) end end,
       "Your bank window, as it was when you last closed it, opens and closes with your bags, the way picked below" },
-    { "  ...with Shift-B", function() return not ns.altItems or ns.altItems.bankWay() == "key" end,
+    { radio = 1, "With Shift-B", function() return not ns.altItems or ns.altItems.bankWay() == "key" end,
       function() if ns.altItems then ns.altItems.setBankWay("key") end end,
       "Shift-B opens your bags and bank together, and again closes them. Only when Shift-B opens your bags now or does nothing: bound to something else, it's left alone" },
-    { "  ...with Shift-click on the backpack", function() return ns.altItems and ns.altItems.bankWay() == "click" end,
+    { radio = 1, "With Shift-click on the backpack", function() return ns.altItems and ns.altItems.bankWay() == "click" end,
       function() if ns.altItems then ns.altItems.setBankWay("click") end end,
       "Shift-clicking the backpack opens your bags and bank together. Shift-B does what the game has it do" },
     { "Red frame round the item worth least in my bags", function() return not ns.auction or ns.auction.cheapMarkOn() end,
@@ -113,7 +113,15 @@ local TABS = {
     { "Click guild texts to copy them", function() return not ns.guildCopy or ns.guildCopy.isOn() end,
       function(on) if ns.guildCopy then ns.guildCopy.set(on) end end,
       "In the Guild & Communities window, a click on the Message of the Day or the Guild Information opens it in a box to copy (Ctrl+C), with any link in it on its own. /audhd motd opens it too" },
-  } },
+    { "Drop chances on mob tooltips", function() return not AuDHDDB.dropsOff end,
+      function(on) AuDHDDB.dropsOff = not on or nil end },
+    { "Quest names on quest item tooltips", function() return not AuDHDDB.questItemTipOff end,
+      function(on) AuDHDDB.questItemTipOff = not on or nil end,
+      "Each quest the item is for, and whether you're on it, it's ready to hand in or it's handed in" },
+    { "Recipes a material is used in, on its tooltip", function() return ns.recipeUse and ns.recipeUse.on() end,
+      function(on) if ns.recipeUse then ns.recipeUse.set(on) end end,
+      "Each recipe the item is a material for, and the profession skill it needs (\"?\" where it isn't known). Your own professions first, then the rest; the first 3 shown, hold Shift for more" },
+  }, extra = "padKey" },
   { "Gold and XP bar", {
     { "Show the bar", function() return ns.stats and ns.stats.isShown() end,
       function(on) if ns.stats then ns.stats.command(on and "show" or "hide") end end,
@@ -122,9 +130,12 @@ local TABS = {
       function(on) if ns.stats then ns.stats.command(on and "lock" or "unlock") end end },
     { "  ...free bag slots", function() return ns.stats and ns.stats.partShown("bags") end,
       function(on) if ns.stats then ns.stats.setPart("bags", on) end end },
-    { "    ...as slots used (off: slots free)", function() return ns.stats and ns.stats.bagsUsed() end,
-      function(on) if ns.stats then ns.stats.setBagsUsed(on) end end,
-      "On: 37/40 when 37 of your 40 slots are full. Off: 3/40, the slots still free" },
+    { radio = 2, "As slots used", function() return ns.stats and ns.stats.bagsUsed() end,
+      function() if ns.stats then ns.stats.setBagsUsed(true) end end,
+      "37/40 when 37 of your 40 slots are full" },
+    { radio = 2, offPick = true, "As slots free", function() return not (ns.stats and ns.stats.bagsUsed()) end,
+      function() if ns.stats then ns.stats.setBagsUsed(false) end end,
+      "3/40 when 3 of your 40 slots are still free" },
     { "  ...gold of all my characters", function() return ns.stats and ns.stats.allOn() end,
       function(on) if ns.stats then ns.stats.setAll(on) end end,
       "\"All:\" and the total of your characters on this realm, as each was when you last logged it in. Hover for each one's" },
@@ -152,18 +163,21 @@ local TABS = {
     { need = "routemap", "Route on the world map and minimap", function() return not AuDHDDB.mapHidden end,
       function(on) AuDHDDB.mapHidden = not on or nil if ns.routemap then pcall(ns.routemap.refresh) end end },
     -- detailed walking paths, or a straight line to the next spot
-    { need = "walk", "  ...walking paths (off: straight lines)", function() return AuDHDDB.pathStyle ~= "straight" end,
-      function(on) if ns.walk then ns.walk.setStyle(on and "detailed" or "straight") end end,
-      "On: the way over the ground, round hills and water. Off: a straight line to each spot (the arrow too); flights still used" },
-    -- one of three
-    { need = "routemap", "Where the step's mobs are: a ring per camp", function() return ns.routemap and ns.routemap.spawnMode() == "camps" end,
+    { need = "walk", radio = 1, "Walking paths", function() return AuDHDDB.pathStyle ~= "straight" end,
+      function() if ns.walk then ns.walk.setStyle("detailed") end end,
+      "The way over the ground, round hills and water" },
+    { need = "walk", radio = 1, offPick = true, "Straight lines", function() return AuDHDDB.pathStyle == "straight" end,
+      function() if ns.walk then ns.walk.setStyle("straight") end end,
+      "A straight line to each spot (the arrow too); flights still used" },
+    { need = "routemap", "Where the step's mobs are" },
+    { need = "routemap", radio = 1, "A ring per camp", function() return ns.routemap and ns.routemap.spawnMode() == "camps" end,
       function() if ns.routemap then ns.routemap.setSpawnMode("camps") end end,
       "On the world map and minimap, in each objective's colour from the guide window: a ring for each place a group of them stands" },
-    { need = "routemap", "Where the step's mobs are: a dot per spawn", function() return ns.routemap and ns.routemap.spawnMode() == "each" end,
-      function(on) if ns.routemap then ns.routemap.setSpawnMode(on and "each" or "camps") end end,
+    { need = "routemap", radio = 1, "A dot per spawn", function() return ns.routemap and ns.routemap.spawnMode() == "each" end,
+      function() if ns.routemap then ns.routemap.setSpawnMode("each") end end,
       "A dot for every single spawn of the step's mobs and objects (busy places get crowded)" },
-    { need = "routemap", offPick = true, "Where the step's mobs are: none", function() return ns.routemap and ns.routemap.spawnMode() == "off" end,
-      function(on) if ns.routemap then ns.routemap.setSpawnMode(on and "off" or "camps") end end },
+    { need = "routemap", radio = 1, offPick = true, "None", function() return ns.routemap and ns.routemap.spawnMode() == "off" end,
+      function() if ns.routemap then ns.routemap.setSpawnMode("off") end end },
     { need = "routemap", "All herb nodes", function() return ns.gather and ns.gather.allOn("herb") end,
       function(on) if ns.gather then ns.gather.setAll("herb", on) end end,
       "Every herb node we know on the world map and minimap, not only those a tracked gathering list needs, and every herb you've picked (remembered for all your characters). Grey: your Herbalism is too low for it" },
@@ -235,11 +249,6 @@ local TABS = {
     { need = "extra", "Ask to add quests my guide doesn't have", function() return ns.extra.askOn() end,
       function(on) ns.extra.setAsk(on) end,
       "When you pick up a quest your guide doesn't have: a box asking whether to fit it into your route where it adds the least time. Only while you follow a route: never with no guide picked, or with the route window and the arrow both hidden" },
-    { "Drop chances on mob tooltips", function() return not AuDHDDB.dropsOff end,
-      function(on) AuDHDDB.dropsOff = not on or nil end },
-    { "Quest names on quest item tooltips", function() return not AuDHDDB.questItemTipOff end,
-      function(on) AuDHDDB.questItemTipOff = not on or nil end,
-      "Each quest the item is for, and whether you're on it, it's ready to hand in or it's handed in" },
     { "Reminder sound" },
     { "Play a sound with reminders", function() return ns.sound.on() end,
       function(on) AuDHDDB.alertSoundOff = not on or nil if not on and AuDHDSoundPick then AuDHDSoundPick:Hide() end end,
@@ -256,10 +265,11 @@ local TABS = {
     { "Forward button on opened mail", function() return not ns.mailForward or ns.mailForward.on() end,
       function(on) if ns.mailForward then ns.mailForward.set(on) end end,
       "A Forward button on a mail with items or money: pick one of your alts and it takes them out and mails them on (Fwd: and the subject). Postage is yours. Not Cash on Delivery mail" },
-    { "Basic: everything to one bank alt", function() return not (ns.services.cfg().altMail and ns.services.cfg().altMail.mode == "prof") end,
+    { "Where they go" },
+    { radio = 1, "Basic: everything to one bank alt", function() return not (ns.services.cfg().altMail and ns.services.cfg().altMail.mode == "prof") end,
       function() ns.services.cfg().altMail = ns.services.cfg().altMail or {} ns.services.cfg().altMail.mode = nil end },
-    { "Professions: each kind of item to its own alt", function() return ns.services.cfg().altMail and ns.services.cfg().altMail.mode == "prof" end,
-      function(on) ns.services.cfg().altMail = ns.services.cfg().altMail or {} ns.services.cfg().altMail.mode = on and "prof" or nil end,
+    { radio = 1, "Professions: each kind of item to its own alt", function() return ns.services.cfg().altMail and ns.services.cfg().altMail.mode == "prof" end,
+      function() ns.services.cfg().altMail = ns.services.cfg().altMail or {} ns.services.cfg().altMail.mode = "prof" end,
       "Herbs to your alchemist, ore to your blacksmith and so on. What no row takes, and rows left empty, go to Everything else; with that empty too, to your bank alt (the Basic name), else they stay in your bags" },
     { "Show what my characters carry on item tooltips", function() return not ns.altItems or ns.altItems.on() end,
       function(on) if ns.altItems then ns.altItems.setOn(on) end end,
@@ -300,11 +310,12 @@ local TABS = {
   }, extra = { "ahVendor", "shopBanker" } },
   { "Dungeons", dungeonRows() },
   { "Rares", {
-    { "Alerts for every rare", function() return (AuDHDDB.rares or "all") == "all" end,
+    { "Rare alerts" },
+    { radio = 1, "Every rare", function() return (AuDHDDB.rares or "all") == "all" end,
       function() ns.rare.command("all") end, "A pop-up and the /tar button near any rare's spawn point" },
-    { need = "guide", "Alerts only for the route's rares", function() return AuDHDDB.rares == "route" end,
-      function(on) ns.rare.command(on and "route" or "all") end },
-    { offPick = true, "No rare alerts", function() return AuDHDDB.rares == "off" end, function(on) ns.rare.command(on and "off" or "all") end },
+    { need = "guide", radio = 1, "Only the route's rares", function() return AuDHDDB.rares == "route" end,
+      function() ns.rare.command("route") end },
+    { radio = 1, offPick = true, "None", function() return AuDHDDB.rares == "off" end, function() ns.rare.command("off") end },
     { "Mouse wheel targets rares", function() return AuDHDDB.rareWheel end,
       function(on) AuDHDDB.rareWheel = on or nil if ns.rare then ns.rare.applyWheel() end end,
       "While the rare button shows, scrolling the mouse wheel clicks it (cycles /tar through nearby rares)" },
@@ -328,21 +339,24 @@ local TABS = {
       function(on) if ns.fishing then ns.fishing.command(on and "on" or "off") end end,
       "With a fishing pole equipped: one click on the world casts, the same click reels in, the catch looted" },
     { "The button to fish with" },
-    { "Right button", function() return ns.fishing and ns.fishing.button() == "BUTTON2" end,
+    { radio = 1, "Right button", function() return ns.fishing and ns.fishing.button() == "BUTTON2" end,
       function() if ns.fishing then ns.fishing.command("right") end end,
       "Holding it still turns the camera; right-clicking a mob, NPC or chest works as always" },
-    { "Middle button", function() return ns.fishing and ns.fishing.button() == "BUTTON3" end,
+    { radio = 1, "Middle button", function() return ns.fishing and ns.fishing.button() == "BUTTON3" end,
       function() if ns.fishing then ns.fishing.command("middle") end end },
-    { "Mouse button 4", function() return ns.fishing and ns.fishing.button() == "BUTTON4" end,
+    { radio = 1, "Mouse button 4", function() return ns.fishing and ns.fishing.button() == "BUTTON4" end,
       function() if ns.fishing then ns.fishing.command("4") end end },
-    { "Mouse button 5", function() return ns.fishing and ns.fishing.button() == "BUTTON5" end,
+    { radio = 1, "Mouse button 5", function() return ns.fishing and ns.fishing.button() == "BUTTON5" end,
       function() if ns.fishing then ns.fishing.command("5") end end },
-    { "Space bar", function() return ns.fishing and ns.fishing.button() == "SPACE" end,
+    { radio = 1, "Space bar", function() return ns.fishing and ns.fishing.button() == "SPACE" end,
       function() if ns.fishing then ns.fishing.command("space") end end,
       "While a fishing pole is in your hands the space bar fishes instead of jumping. In combat, or with no pole, it jumps as always" },
     { "Cast again when the bobber is out of reach", function() return ns.fishing and ns.fishing.recastOn() end,
       function(on) if ns.fishing then ns.fishing.command("recast " .. (on and "on" or "off")) end end,
       "Your button reels in by having the game interact with the bobber, and the game can only find a bobber close enough to you. A long cast can land too far out: then pressing your button does nothing.\n\nOn: once your line has been out a second and the game can't find the bobber for half a second, your button casts a new line instead, which often lands closer. It goes back to reeling in the moment the bobber can be found again.\n\n|cffff9933The catch:|r if the game loses sight of the bobber just as a fish bites, that press casts again and the fish gets away. Off by default. Without it, a bobber out of reach can still be right-clicked with the mouse." },
+    { "Chime when the bobber is out of reach", function() return ns.fishing and ns.fishing.chimeOn() end,
+      function(on) if ns.fishing then ns.fishing.command("chime " .. (on and "on" or "off")) end end,
+      "Your reminder sound plays once when a cast lands where your button can't reach the bobber (the same check as the setting above), so you know to cast again or move closer. Works with that setting on or off." },
     { "Put on a lure first", function() return ns.fishing and ns.fishing.lureOn() end,
       function(on) if ns.fishing then ns.fishing.command("lure " .. (on and "on" or "off")) end end,
       "No lure on the pole and one in your bags: the click puts the best one your skill can use on, the next click casts" },
@@ -429,6 +443,7 @@ local function heading(page, text, y)
 end
 
 local SLIDERS = {}   -- { slider = name } rows: below, with the slider itself
+local RADIO_X = 14   -- how far in a radio row is, a step for each depth
 -- a row with need = "<part>" shows only when that part of the addon is there (ns[part])
 local function present(it) return not it.need or ns[it.need] ~= nil end
 local function rows(page, items, y)
@@ -447,21 +462,32 @@ local function rows(page, items, y)
     elseif not it[2] then
       y = heading(page, it[1], y - 4)
     else
-      local c = ns.newFrame("Settings", "CheckButton", nil, page, "UICheckButtonTemplate")
-      c:SetSize(22, 22)
-      c:SetPoint("TOPLEFT", PAGE_X - 2, y)
+      -- radio = <depth>: one of a set of choices, shown round and indented; a click picks it (never unpicks it)
+      local indent = it.radio and RADIO_X * it.radio or 0
+      -- (a client without the round template: a tick box that still only picks)
+      local round, c = false, nil
+      if it.radio then round, c = pcall(ns.newFrame, "Settings", "CheckButton", nil, page, "UIRadioButtonTemplate") end
+      if not round then c = ns.newFrame("Settings", "CheckButton", nil, page, "UICheckButtonTemplate") end
+      if round then
+        c:SetSize(16, 16)
+        c:SetPoint("TOPLEFT", PAGE_X + 1 + indent, y - 3)
+      else
+        c:SetSize(22, 22)
+        c:SetPoint("TOPLEFT", PAGE_X - 2 + indent, y)
+      end
       local label = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-      label:SetPoint("LEFT", c, "RIGHT", 2, 0)
-      label:SetWidth(COL - 34)
+      label:SetPoint("LEFT", c, "RIGHT", it.radio and 5 or 2, 0)
+      label:SetWidth(COL - 34 - indent)
       label:SetJustifyH("LEFT")
       label:SetWordWrap(false)
       label:SetText(it[1])
       c.get, c.set = it[2], it[3]
       c:SetScript("OnClick", function(self)
+        if it.radio then self:SetChecked(true) end
         PlaySound(SOUNDKIT and (self:GetChecked() and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF) or 856)
         AuDHDDB.auto = AuDHDDB.auto or {}
         self.set(self:GetChecked() and true or false)
-        refresh()   -- the rare and fishing-button choices are one of several: the others change too
+        refresh()   -- a radio's set: the others change too
       end)
       if it[4] then
         c:SetScript("OnEnter", function(self)
@@ -1189,6 +1215,51 @@ function EXTRA.help(page, y)
   return y
 end
 
+-- the controller button that hands AuDHD's windows the controller (Gamepad.lua): set by pressing it. A button the game
+-- already uses is named, and set only when pressed a second time
+function EXTRA.padKey(page, y)
+  y = heading(page, "Controller", y - 4)
+  local set = ns.newFrame("Settings", "Button", nil, page, "UIPanelButtonTemplate")
+  set:SetSize(170, 22)
+  set:SetPoint("TOPLEFT", PAGE_X + 4, y - 2)
+  local clear = ns.newFrame("Settings", "Button", nil, page, "UIPanelButtonTemplate")
+  clear:SetSize(70, 22)
+  clear:SetPoint("LEFT", set, "RIGHT", 6, 0)
+  clear:SetText("Clear")
+  local say = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  say:SetPoint("TOPLEFT", PAGE_X + 4, y - 30)
+  say:SetWidth(COL - 10)
+  say:SetJustifyH("LEFT")
+  local pending
+  local function show(text)
+    local keys = ns.pad.boundKeys()
+    set:SetText(keys[1] and ("Button: " .. ns.pad.keyName(keys[1])) or "Set a button")
+    clear:SetShown(keys[1] ~= nil)
+    say:SetText(text or "A controller button for AuDHD's windows. Press it and the topmost one takes the controller: "
+      .. "the D-pad moves, A presses, X right-clicks, LB and RB go to another window, B gives it back. Not in a fight.")
+  end
+  set:SetScript("OnClick", function()
+    if not ns.pad.capture(function(key)
+      if not key then pending = nil show() return end
+      local taken = ns.pad.keyTaken(key)
+      if taken and pending ~= key then
+        pending = key
+        show(ns.pad.keyName(key) .. " is " .. taken .. " now. Press Set a button and then " .. ns.pad.keyName(key)
+          .. " again to use it for AuDHD instead.")
+        return
+      end
+      pending = nil
+      local ok, why = ns.pad.bind(key)
+      show(not ok and why or nil)
+    end) then show() return end
+    set:SetText("Press a button...")
+  end)
+  clear:SetScript("OnClick", function() pending = nil ns.pad.bind(nil) show() end)
+  page:HookScript("OnShow", function() show() end)
+  show()
+  return y - 30 - math.ceil(say:GetStringHeight() or 28) - 8
+end
+
 local function pick(i)
   for j, t in ipairs(frame.tabs) do
     t.page:SetShown(j == i)
@@ -1283,7 +1354,7 @@ local function create()
   frame:SetSize(PAGE_X + COL + 10, -bottom + 34)
   pick(TABS[AuDHDDB.settingsTab or 1] and AuDHDDB.settingsTab or 1)
   -- Escape closes it
-  if UISpecialFrames then table.insert(UISpecialFrames, "AuDHDSettings") end
+  ns.pad.escCloses("AuDHDSettings")
   frame:Hide()
 end
 
@@ -1299,8 +1370,8 @@ end
 
 -- the game's Options > AddOns: a page with a button that opens this window (where the Settings API is there)
 -- a first install: every switch off but the ones marked keepOn (the minimap button, the way in), each by its own
--- switch, as if unticked by hand; in a set of choices with an "off" one (offPick), that one. A choice of how (which
--- button, which mode) stays as it is: what it belongs to is off. Only when the addon had no saved settings at all
+-- switch, as if unticked by hand; in a set of choices (radio rows) with an "off" one (offPick), that one. A choice of
+-- how (which button, which mode) stays as it is: what it belongs to is off. Only when the addon had no saved settings at all
 -- (Core.lua): an update leaves them be
 function S.allOff()
   local n = 0
@@ -1310,6 +1381,8 @@ function S.allOff()
         local ok, v = pcall(row[2])
         if row.offPick then
           if ok and not v then pcall(row[3], true) n = n + 1 end
+        elseif row.radio then
+          -- (a choice of how)
         elseif ok and v then
           pcall(row[3], false) n = n + 1
         end
@@ -1332,7 +1405,12 @@ function S.register()
   b:SetPoint("TOPLEFT", text, "BOTTOMLEFT", 0, -12)
   b:SetText("Open the settings")
   b:SetScript("OnClick", function()
-    if SettingsPanel and SettingsPanel:IsShown() then HideUIPanel(SettingsPanel) end
+    -- (closed from addon code, they'd block the controller interface: the player closes them there)
+    if ns.pad.ui() then
+      print("|cff66ccffAuDHD|r: close the game's options to see AuDHD's settings.")
+    elseif SettingsPanel and SettingsPanel:IsShown() then
+      HideUIPanel(SettingsPanel)
+    end
     S.show()
   end)
   local category = Settings.RegisterCanvasLayoutCategory(panel, "AuDHD")

@@ -1548,6 +1548,11 @@ function Own.latchWhen(s, final)
 	local field = Own.whenFails(step) == nil and "when" or "skipped"
 	if field == "skipped" and Own.failsForNow(step) then return end
 	local pending = Own.whenPending(guide)
+	-- AuDHD: one asking only for quests and levels is never stored as skipped (Own.questOnly)
+	if field == "skipped" and Own.questOnly(step) then
+		pending[s] = not final or nil
+		return
+	end
 	if field == "skipped" and not final and Own.mayComeTrue(step) then
 		pending[s] = true
 		return
@@ -1579,6 +1584,39 @@ function Own.whenPending(g)
 	return p
 end
 
+-- AuDHD: step's `when` asks only for quests (in the log, its work done, handed in) and levels to reach, none
+-- negated. The engine never stores such a step as skipped: it waits while that fails and applies once it
+-- holds, behind the live step too, and the route goes back to it
+function Own.questOnly(step)
+	local any = false
+	for _, p in ipairs(step.when or NONE) do
+		if p.neg then return false end
+		if p.k == "level" then
+			if p.op ~= ">=" and p.op ~= ">" then return false end
+		elseif p.k ~= "onquest" and p.k ~= "complete" and p.k ~= "turnedin" then
+			return false
+		end
+		any = true
+	end
+	return any
+end
+
+-- AuDHD: the skips the engine stored before for such steps (Own.questOnly) go, once per guide for the
+-- character
+function Own.freeQuestSkips()
+	local st = ns.CharState()
+	if type(st.questSkipsFreed) ~= "table" then st.questSkipsFreed = {} end
+	if st.questSkipsFreed[guide.id] then return end
+	st.questSkipsFreed[guide.id] = true
+	local sk = st.skipped[guide.id]
+	if not sk then return end
+	for s, v in pairs(sk) do
+		local step = type(s) == "number" and guide.steps[s]
+		if v == true and step and Own.questOnly(step) then sk[s] = nil end
+	end
+	if not next(sk) then st.skipped[guide.id] = nil end
+end
+
 -- Whether step's failing `when` can still hold while the player plays this
 -- guide: each predicate that fails is a level to reach (`level>=N`,
 -- `level>N`), a profession's rank to reach (`skill`: learned or raised
@@ -1603,7 +1641,8 @@ function Own.mayComeTrue(step)
 			elseif p.k == "onquest" or p.k == "complete" or p.k == "turnedin" then
 				local ok = false
 				for _, q in ipairs(type(p.q) == "table" and p.q or { p.q }) do
-					if Own.mayTake(q, p.k) then
+					-- AuDHD: or taken anywhere (another guide, a quest the player wanted), not done or skipped
+					if Own.mayTake(q, p.k) or not (Own.questSkipped(q) or questDone(q)) then
 						ok = true
 						break
 					end
@@ -1660,6 +1699,7 @@ Own.caughtUp = setmetatable({}, { __mode = "k" })
 function Own.latchCaughtUp(passed)
 	if not logReady or Own.caughtUp[guide] then return false end
 	Own.caughtUp[guide] = true
+	Own.freeQuestSkips()
 	local stored = false
 	for s = 1, passed do stored = Own.latchWhen(s) or stored end
 	return stored
@@ -3378,6 +3418,8 @@ local Spots = {
 	DWELL = 7, -- seconds in a place with no progress before the arrow moves on
 	STILL = 10, -- yards the player may move while a dwell is counted
 	chosen = setmetatable({}, { __mode = "k" }), -- goal -> chosen spot
+	-- AuDHD: goal -> { c, x, y }: where the player stood when a goal off the live step was picked (Own.aheadMoved)
+	from = setmetatable({}, { __mode = "k" }),
 	pinned = setmetatable({}, { __mode = "k" }), -- goal -> spot picked by hand, until reached
 	seen = setmetatable({}, { __mode = "k" }), -- spot -> GetTime() of the last visit
 	left = setmetatable({}, { __mode = "k" }), -- spot (or a point goal) -> GetTime() it was left after a dwell
@@ -3436,21 +3478,22 @@ end
 -- position, not by place, so the ground counts for every goal whose places lie
 -- there (two goals' spots on the same camp; the arrow's replay of recorded sessions). The nearest
 -- entry within WORK_SAME yards is updated, else the oldest of WORK_KEEP reused.
-function Spots.noteWork(c, x, y, now)
+-- AuDHD: step, the step table worked for (the live step): the ground counts as worked for its goals only
+function Spots.noteWork(c, x, y, now, step)
 	Spots.lastWork = now
 	local list, oldest, oldT = Spots.work, nil, nil
 	for i = 1, #list do
 		local e = list[i]
-		if e.c == c and (e.x - x) ^ 2 + (e.y - y) ^ 2 <= Spots.WORK_SAME * Spots.WORK_SAME then
+		if e.c == c and e.step == step and (e.x - x) ^ 2 + (e.y - y) ^ 2 <= Spots.WORK_SAME * Spots.WORK_SAME then
 			e.x, e.y, e.t = x, y, now
 			return
 		end
 		if not oldT or e.t < oldT then oldest, oldT = e, e.t end
 	end
 	if #list < Spots.WORK_KEEP then
-		list[#list + 1] = { c = c, x = x, y = y, t = now }
+		list[#list + 1] = { c = c, x = x, y = y, t = now, step = step }
 	else
-		oldest.c, oldest.x, oldest.y, oldest.t = c, x, y, now
+		oldest.c, oldest.x, oldest.y, oldest.t, oldest.step = c, x, y, now, step
 	end
 end
 
@@ -3522,7 +3565,7 @@ function Spots.repick(goal, c, px, py, moveOn)
 	-- On another continent nothing is measurable: the spot holds (ranking by
 	-- list order alone would walk to the next spot at every poll).
 	if cur and not curD and not moveOn then return false end
-	if c and spread then
+	if c and spread and not Spots.quiet then
 		for _, s in ipairs(spots) do
 			local d = Spots.edge(goal, s, c, px, py)
 			if d and d <= reach then Spots.seen[s] = now end
@@ -3586,8 +3629,43 @@ function Spots.repick(goal, c, px, py, moveOn)
 end
 
 -- The goal's spot, picked from where the player stands on first use.
+-- AuDHD: whether goal is on the loaded tab's live step, or is the waypoint's goal
+function Own.onLive(goal)
+	local st = guide and current and guide.steps[current]
+	if st then
+		for _, g in ipairs(st.goals) do
+			if g == goal then return true end
+		end
+	end
+	local w = waypoint and guide and guide.steps[waypoint.stepIndex]
+	return w ~= nil and w.goals[waypoint.goalIndex] == goal
+end
+
+-- AuDHD: a goal off the live step whose spot was picked SWITCH yards or more from where the player stands now (or
+-- picked while its step was live): its spot is picked again, from here
+function Own.aheadMoved(goal)
+	if Own.onLive(goal) then return false end
+	local c, px, py = Compat().GetPlayerWorldPosition()
+	if not c then return false end
+	local f = Spots.from[goal]
+	if not f then return true end
+	return c ~= f[1] or (px - f[2]) ^ 2 + (py - f[3]) ^ 2 > Spots.SWITCH * Spots.SWITCH
+end
+
 function Spots.get(goal)
-	if not Spots.chosen[goal] then Spots.repick(goal, Compat().GetPlayerWorldPosition()) end
+	local cur = Spots.chosen[goal]
+	if cur and Spots.pinned[goal] ~= cur and Own.aheadMoved(goal) then
+		Spots.chosen[goal] = nil
+		cur = nil
+	end
+	if not cur then
+		local c, px, py = Compat().GetPlayerWorldPosition()
+		local live = Own.onLive(goal)
+		Spots.quiet = not live
+		Spots.repick(goal, c, px, py)
+		Spots.quiet = nil
+		Spots.from[goal] = c and not live and { c, px, py } or nil
+	end
 	return Spots.chosen[goal]
 end
 
@@ -5934,7 +6012,9 @@ function Own.settlePending(was, now)
 		local step = guide.steps[s]
 		if not step or (held and held[s] == true) or (sk and sk[s]) then
 			p[s] = nil
-		elseif s < was and (not now or s <= now) and Own.whenFails(step) == nil and not Own.freshBehind(s, was, p) then
+		elseif s < was and (not now or s <= now) and Own.whenFails(step) == nil and not Own.freshBehind(s, was, p)
+			-- AuDHD: one asking only for quests and levels applies, and the route goes back to it (Own.questOnly)
+			and not (Own.questOnly(step) and not stepDone(s)) then
 			p[s] = nil
 			local field = stepDone(s) and "when" or "skipped"
 			state[field][guide.id] = state[field][guide.id] or {}
@@ -7739,6 +7819,15 @@ function Own.dwellPlace(goal, c, px, py)
 	return goal, ((gx - px) ^ 2 + (gy - py) ^ 2) ^ 0.5
 end
 
+-- AuDHD: whether work noted (Spots.noteWork) counts for goal: noted for goal's own step
+function Own.workFor(e, goal)
+	if not e.step then return false end
+	for _, g in ipairs(e.step.goals) do
+		if g == goal then return true end
+	end
+	return false
+end
+
 -- The time of the latest work noted (Spots.work) on place's ground: within
 -- its arrival radius and Spots.SWITCH yards around its edge (inside: within
 -- the arrival radius only), in the last Spots.FORGET seconds; nil when none.
@@ -7747,7 +7836,7 @@ function Own.workedNear(goal, place, now, inside)
 	local reach = (goal.r or DEFAULT_RADIUS) + (inside and 0 or Spots.SWITCH)
 	local latest
 	for _, e in ipairs(Spots.work) do
-		if now - e.t <= Spots.FORGET and not (latest and e.t <= latest) then
+		if now - e.t <= Spots.FORGET and not (latest and e.t <= latest) and Own.workFor(e, goal) then
 			local d
 			if place == goal then
 				local gc, gx, gy = goalWorld(goal)
@@ -7791,7 +7880,7 @@ function Own.dwelt(s, g, goal, c, px, py)
 		return false
 	end
 	if (UnitAffectingCombat and UnitAffectingCombat("player")) or st.sign ~= sign then
-		Spots.noteWork(c, px, py, now)
+		Spots.noteWork(c, px, py, now, guide and guide.steps[s])
 		st.since, st.sign = now, sign
 		return false
 	end
@@ -9627,7 +9716,10 @@ local function checkArrival()
 	end
 	local hit = false
 	-- A fight is work where it happens (Spots.noteWork): no dwell leaves that ground.
-	if UnitAffectingCombat and UnitAffectingCombat("player") then Spots.noteWork(c, px, py, GetTime()) end
+	if UnitAffectingCombat and UnitAffectingCombat("player") then
+		useActive()
+		Spots.noteWork(c, px, py, GetTime(), guide and current and guide.steps[current])
+	end
 	for i = 1, #tabs do
 		use(tabs[i])
 		if Own.arriveLoaded(c, px, py) then hit = true end
@@ -11238,9 +11330,15 @@ local function evaluateLoaded(active)
 			for _, goal in ipairs(guide.steps[current].goals) do
 				Own.outside[goal] = nil
 				if goal.candidates then picks[goal] = nil end
-				if goal.spots and Spots.chosen[goal] then
+				-- AuDHD: picked afresh, not moved on from the old pick (which a fight just over held: Spots.busy); a
+				-- spot picked by hand holds
+				if goal.spots and Spots.chosen[goal] and Spots.pinned[goal] ~= Spots.chosen[goal] then
 					if px == nil then c, px, py = Compat().GetPlayerWorldPosition() end
-					if c then Spots.repick(goal, c, px, py) end
+					if c then
+						Spots.chosen[goal] = nil
+						Spots.from[goal] = nil
+						Spots.repick(goal, c, px, py)
+					end
 				end
 			end
 		end

@@ -2,7 +2,7 @@
 ## Title: AuDHD
 ## Notes: Remembers the small stuff: buff and ammo reminders, easy group buffs and healing, and what to do next. /audhd settings
 ## Author: theSarcasticPixel
-## Version: 1.6.0
+## Version: 1.6.1
 ## Dependencies: AuDHDEngine
 ## OptionalDeps: AuDHD_Shared
 ## SavedVariables: AuDHDDB, AuDHDLog
@@ -20,6 +20,7 @@ RareData.lua
 SpawnData.lua
 RareDrops.lua
 Log.lua
+Gamepad.lua
 AccountData.lua
 Share.lua
 GuildCopy.lua
@@ -68,18 +69,21 @@ AltItems.lua
 AuctionData.lua
 VendorPriceData.lua
 RecipeItemData.lua
+RecipeUseData.lua
 Auction.lua
 CraftValue.lua
 EnchantMode.lua
 GatherData.lua
 Gather.lua
 TrainerValue.lua
+BuffData.lua
 Imbue.lua
 BuffAsk.lua
 UseItem.lua
 Shards.lua
 Heal.lua
 Tooltip.lua
+RecipeUse.lua
 Fishing.lua
 FishGear.lua
 TileData.lua

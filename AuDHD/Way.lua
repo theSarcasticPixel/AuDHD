@@ -245,9 +245,8 @@ pcall(function()
   local loaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
   tomtom = loaded and loaded("TomTom") and true or false
 end)
-SLASH_AUDHDWAY1 = "/audhdway"
-if not tomtom then SLASH_AUDHDWAY2 = "/way" end
-SlashCmdList.AUDHDWAY = function(msg) W.command(msg) end
+ns.pad.slash("AUDHDWAY", function(msg) W.command(msg) end,
+  function() return tomtom and { "/audhdway" } or { "/audhdway", "/way" } end)
 
 local ev = ns.newFrame("Way", "Frame")
 ev:RegisterEvent("PLAYER_LOGIN")

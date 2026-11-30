@@ -254,6 +254,7 @@ local function showList(owner)
     local why = F.forward(openIndex(), name)
     if why then say(why) end
   end
+  if ns.pad.ui() then ns.pad.choose("Forward to", alts, pick) return end   -- (the game's menu would block it)
   if MenuUtil and MenuUtil.CreateContextMenu then
     MenuUtil.CreateContextMenu(owner, function(_, root)
       root:CreateTitle("Forward to")
@@ -284,7 +285,7 @@ function F.update()
 end
 function F.hook()
   if F.button or not OpenMailFrame then return F.button ~= nil end
-  local b = ns.newFrame("MailForward", "Button", "AuDHDForwardButton", OpenMailFrame, "UIPanelButtonTemplate")
+  local b = ns.pad.inside("MailForward", "Button", "AuDHDForwardButton", OpenMailFrame, "UIPanelButtonTemplate")
   b:SetSize(80, 20)
   b:SetText("Forward")
   if OpenMailAttachmentText then

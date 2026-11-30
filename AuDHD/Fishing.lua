@@ -410,26 +410,33 @@ local function logPress(key)
   end
 end
 
--- With the setting on: the line out a second, and your key unable to reach the bobber for half a second (the game names
--- no bobber as its target: too far, or something else in the way), the key casts a new line instead of doing nothing.
--- Back to the reel the moment the bobber can be reached again.
+-- The line out a second, and your key unable to reach the bobber for half a second (the game names no bobber as its
+-- target: too far, or something else in the way): out of reach. With the recast setting on, the key casts a new line
+-- instead of doing nothing, back to the reel the moment the bobber can be reached again; with the chime on
+-- (AuDHDDB.fishFarChime), your reminder sound plays, once a line
 local RECAST_AFTER, RECAST_MISS = 1, 0.5
-local missSince, lineTicker, lineGUID
+local missSince, lineTicker, lineGUID, chimed
 local function recastOn() return AuDHDDB.fishRecast and true or false end
+local function chimeOn() return AuDHDDB.fishFarChime and true or false end
 local function lineWatch()
   if not fishingNow then return end
   local now = GetTime()
   if bobberSeen() == false then missSince = missSince or now else missSince = nil end
-  local far = recastOn() and missSince ~= nil and now - missSince >= RECAST_MISS and now - (lineAt or now) >= RECAST_AFTER
+  local out = missSince ~= nil and now - missSince >= RECAST_MISS and now - (lineAt or now) >= RECAST_AFTER
+  if out and not chimed then
+    chimed = true
+    log("FISH_FAR", { secs = math.floor(now - (lineAt or now) + 0.5) })
+    if chimeOn() and ns.sound then ns.sound.play() end
+  end
+  local far = recastOn() and out
   if far ~= recast then
     recast = far
-    if far then log("FISH_FAR", { secs = math.floor(now - (lineAt or now) + 0.5) }) end
     bind()
   end
 end
 local function lineWatchOff()
   if lineTicker and lineTicker.Cancel then lineTicker:Cancel() end
-  lineTicker, missSince, recast = nil, nil, false
+  lineTicker, missSince, recast, chimed = nil, nil, false, nil
 end
 local keys = ns.newFrame("Fishing", "Frame", nil, UIParent)
 keys:EnableKeyboard(true)
@@ -509,7 +516,7 @@ watcher:SetScript("OnEvent", function(_, e, a, b, c)
       lineWatchOff()
       fishingNow, lineAt, caught, looting, lineGUID = true, GetTime(), nil, nil, b softTarget(true) bind()
       log("FISH_CAST", { arc = GetCVar and GetCVar("SoftTargetInteractArc"), range = GetCVar and GetCVar("SoftTargetInteractRange") })
-      if recastOn() then lineTicker = C_Timer.NewTicker(0.1, lineWatch) end
+      if recastOn() or chimeOn() then lineTicker = C_Timer.NewTicker(0.1, lineWatch) end
     end
     return
   end
@@ -659,6 +666,7 @@ local function status()
     "lure: " .. (AuDHDDB.fishLureOff and "off" or (GetWeaponEnchantInfo and GetWeaponEnchantInfo()) and "one on the pole"
       or (function() local id = lureToUse() return id and ("item " .. id .. " next click") or "none in the bags" end)()),
     "recast when the bobber is out of reach: " .. (recastOn() and "on" or "off"),
+    "chime when the bobber is out of reach: " .. (chimeOn() and "on" or "off"),
     "food: " .. (AuDHDDB.fishFoodOff and "off" or tostring(ns.fishGear and ns.fishGear.food() or "none to have now")),
     "gear: " .. (AuDHDDB.fishGearOff and "off" or "on") .. (ns.fishGear and ns.fishGear.busy() and ", swapping" or ""),
     "set up: " .. (owner and castButton and "yes" or "no") .. ", cast: " .. tostring(castButton and castButton:GetAttribute("macrotext")),
@@ -699,6 +707,11 @@ function F.command(arg)
     if rc == "on" or rc == "off" then AuDHDDB.fishRecast = rc == "on" or nil end
     return "a new cast when the bobber is out of reach: " .. (recastOn() and "on" or "off")
   end
+  local ch = arg:match("^chime%s*(%a*)$")
+  if ch then
+    if ch == "on" or ch == "off" then AuDHDDB.fishFarChime = ch == "on" or nil end
+    return "a chime when the bobber is out of reach: " .. (chimeOn() and "on" or "off")
+  end
   local l = arg:match("^loud%s*(%a*)$")
   if l then
     if l == "on" or l == "off" then AuDHDDB.fishLoudOff = l == "off" or nil end
@@ -725,4 +738,5 @@ function F.foodOn() return not AuDHDDB.fishFoodOff end
 function F.gearOn() return not AuDHDDB.fishGearOff end
 function F.goButtonOn() return not AuDHDDB.fishBtnOff end
 function F.recastOn() return recastOn() end
+function F.chimeOn() return chimeOn() end
 function F.button() return mouseKey() end

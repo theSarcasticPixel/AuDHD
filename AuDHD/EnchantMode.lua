@@ -53,7 +53,7 @@ function E.place()
   local page = ProfessionsFrame and ProfessionsFrame.CraftingPage
   if not page then return end
   if not button then
-    button = ns.newFrame("EnchantMode", "Button", "AuDHDEnchantMode", page, "UIPanelButtonTemplate")
+    button = ns.pad.inside("EnchantMode", "Button", "AuDHDEnchantMode", page, "UIPanelButtonTemplate")
     button:SetSize(170, 22)
     button:SetScript("OnClick", function() E.set(not active) end)
     button:SetScript("OnEnter", tip)

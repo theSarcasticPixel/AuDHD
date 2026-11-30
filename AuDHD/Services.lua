@@ -1123,7 +1123,7 @@ local function askSendAll()
     ask.cancel = askButton(ask, CANCEL or "Cancel", 120)
     ask.cancel:SetPoint("BOTTOM", ask, "BOTTOM", 64, 18)
     ask.cancel:SetScript("OnClick", function() ask:Hide() end)
-    if UISpecialFrames then table.insert(UISpecialFrames, "AuDHDMailAsk") end
+    ns.pad.escCloses("AuDHDMailAsk")
   end
   askFill()
   ask:Show()
@@ -1134,7 +1134,7 @@ M.ask = askSendAll                       -- (the smoke test)
 mailShown = function()
   if M.cfg().mailOff or not M.configured() or not MailFrame then return end
   if not mailButton then
-    mailButton = ns.newFrame("Services", "Button", "AuDHDMailFill", MailFrame, "UIPanelButtonTemplate")
+    mailButton = ns.pad.inside("Services", "Button", "AuDHDMailFill", MailFrame, "UIPanelButtonTemplate")
     mailButton:SetHeight(22)
     mailButton:SetPoint("TOPRIGHT", MailFrame, "BOTTOMRIGHT", 0, -2)
     mailButton:SetScript("OnClick", function()

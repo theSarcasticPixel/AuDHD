@@ -203,6 +203,7 @@ end
 Q.panel = function() return panel end   -- (the smoke test)
 
 function Q.refresh()
+  if ns.pad.ui() then return end
   local ok, err = pcall(Q.markLog)
   if not ok and ns.log then ns.log.add("QUEST_MARKS_ERROR", { err = tostring(err):sub(1, 300) }) end
   ok, err = pcall(Q.drawPanel)
@@ -224,6 +225,7 @@ local function hook()
   return hookedLog and hookedFrame
 end
 function Q.enable()
+  if ns.pad.ui() then return end   -- (frames in the game's quest log block the controller interface: Gamepad.lua)
   if hook() then return end
   local f = ns.newFrame("QuestLog", "Frame")
   f:RegisterEvent("ADDON_LOADED")

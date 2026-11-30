@@ -215,8 +215,12 @@ local function holdBack(h, bought)
     return
   end
   held = h
-  StaticPopup_Show("AUDHD_AMMO_ANYWAY", ("%s%s\n\nBuy %d more anyway, for %s?"):format(head, reason, anyway,
-    coins(math.ceil(anyway * h.perItem))))
+  local text = ("%s%s\n\nBuy %d more anyway, for %s?"):format(head, reason, anyway, coins(math.ceil(anyway * h.perItem)))
+  if ns.pad.ui() then
+    ns.pad.ask(text, { { "Buy anyway", function() M.buyAnyway() end }, { "Not now" } }, { popup = true, tag = "ammo" })
+  else
+    StaticPopup_Show("AUDHD_AMMO_ANYWAY", text)
+  end
 end
 
 -- at a vendor: buy the best ammo of your kind you can use, up to the target. Ammo the game hasn't loaded yet (one you've
@@ -309,7 +313,7 @@ frame:SetScript("OnEvent", function(_, event)
   elseif event == "MERCHANT_CLOSED" then
     visit = visit + 1
     held = nil
-    if StaticPopup_Hide then StaticPopup_Hide("AUDHD_AMMO_ANYWAY") end
+    if ns.pad.ui() then ns.pad.askHide("ammo") elseif StaticPopup_Hide then StaticPopup_Hide("AUDHD_AMMO_ANYWAY") end
   else
     pcall(M.check)
     if ns.ui then ns.ui.refresh() end

@@ -565,7 +565,7 @@ local function pickList(row)
         end
       end
     end
-    if UISpecialFrames then table.insert(UISpecialFrames, "AuDHDHealList") end
+    ns.pad.escCloses("AuDHDHealList")
   end
   list.button = row.button
   list.spells = H.bookSpells(true)
@@ -676,7 +676,7 @@ function H.setup(back)
         setup.rows[#setup.rows + 1] = row
       end
     end
-    if UISpecialFrames then table.insert(UISpecialFrames, "AuDHDHealSetup") end
+    ns.pad.escCloses("AuDHDHealSetup")
   end
   H.setupRefresh()
   setup.back = back

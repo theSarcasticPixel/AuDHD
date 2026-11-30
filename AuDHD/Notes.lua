@@ -347,6 +347,7 @@ local function personOf(ctx)
 end
 N.personOf = personOf
 local function hookMenus()
+  if ns.pad.ui() then return end   -- (the game's menus run it, in the controller interface's flow: Gamepad.lua)
   if not (type(Menu) == "table" and type(Menu.ModifyMenu) == "function") then
     if ns.log then ns.log.add("NOTES_NO_MENU", {}) end
     return
@@ -379,11 +380,10 @@ function N.command(rest)
   N.open(N.key((rest:gsub(":", ""))))
   return nil
 end
-SLASH_AUDHDNOTE1 = "/note"
-SlashCmdList.AUDHDNOTE = function(input)
+ns.pad.slash("AUDHDNOTE", function(input)
   local r = N.command(input)
   if r then print("|cff66ccffAuDHD|r: " .. r) end
-end
+end, function() return { "/note" } end)
 
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_LOGIN")

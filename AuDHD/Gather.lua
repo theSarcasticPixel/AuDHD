@@ -379,7 +379,7 @@ local ROW = 30
 local function build()
   win = ns.share.window("AuDHDGatherWindow", 300, 120, "Gathering")
   win:SetFrameStrata("MEDIUM")
-  if UISpecialFrames then   -- Escape leaves it up: it runs beside the guide
+  if UISpecialFrames and not ns.pad.ui() then   -- Escape leaves it up: it runs beside the guide
     for i = #UISpecialFrames, 1, -1 do if UISpecialFrames[i] == "AuDHDGatherWindow" then table.remove(UISpecialFrames, i) end end
   end
   local pos = db().pos

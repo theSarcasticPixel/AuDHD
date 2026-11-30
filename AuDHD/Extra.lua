@@ -432,6 +432,12 @@ function X.onAccepted(q)
   end
   if wanted then return end
   local title = C_QuestLog.GetTitleForQuestID(q) or ("Quest " .. q)
+  local d = StaticPopupDialogs.AUDHD_EXTRA
+  if ns.pad.ui() then
+    ns.pad.ask(d.text:format(title), { { d.button1, function() say(X.add(q)) end }, { d.button2 },
+      { d.button3, d.OnAlt } }, { popup = true, tag = "extra" })
+    return
+  end
   local dlg = StaticPopup_Show("AUDHD_EXTRA", title)
   if dlg then dlg.data = { q = q } end
 end
